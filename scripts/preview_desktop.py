@@ -6,6 +6,7 @@ import os
 import platform
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import uuid
 from build_macos import APP_SOURCES, ROOT
@@ -15,8 +16,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--interactive', action='store_true')
     parser.add_argument('--build-only', action='store_true', help='Compile without launching checks or the interactive preview')
+    parser.add_argument('--workbench-only', action='store_true', help='Render only the workbench and settings using synthetic sessions')
+    parser.add_argument('--composited', action='store_true', help='Capture only the synthetic workbench windows with their composited glass (--workbench-only)')
+    parser.add_argument('--replay', action='store_true', help='Replay synthetic heartbeats and changing tasks on a native workbench and print process counters')
+    parser.add_argument('--benchmark', action='store_true', help='Run optimized synthetic presentation benchmarks')
+    parser.add_argument('--output', type=Path, default=ROOT / 'build/desktop-preview', help='Isolate a preview build and its screenshots')
     args = parser.parse_args()
-    out = ROOT / 'build/desktop-preview'
+    if args.composited and not args.workbench_only:
+        parser.error('--composited requires --workbench-only')
+    out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     # Compile the actual app model and views with a synthetic-data entry point.
     app_source = out / 'AppLibrary.swift'
@@ -24,17 +32,33 @@ def main():
     bundle = out / 'Codex Pulse Preview.app'
     executable = bundle / 'Contents/MacOS/DesktopPreview'
     executable.parent.mkdir(parents=True, exist_ok=True)
+    resources = bundle / 'Contents/Resources'
+    engine = resources / 'backend/scripts/ambient-engine.mjs'
+    engine.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'scripts/ambient-engine.mjs', engine)
+    subprocess.run(['node', str(ROOT / 'scripts/build_ambient_catalog.mjs'), str(resources / 'ambient-catalog.json')], check=True)
     sdk = os.environ.get('PULSE_MACOS_SDK') or subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
-    command = ['xcrun', 'swiftc', '-parse-as-library', '-sdk', sdk]
+    command = ['xcrun', 'swiftc', '-parse-as-library', '-D', 'PULSE_DESKTOP_PREVIEW', '-sdk', sdk]
+    if args.benchmark or args.replay:
+        command += ['-O']
+    else:
+        command += ['-whole-module-optimization']
     for framework in ['SwiftUI', 'AppKit', 'WidgetKit', 'JavaScriptCore', 'Security', 'Network']:
         command += ['-framework', framework]
     sources = [ROOT / 'macos/Shared.swift'] + [app_source if name == 'App' else ROOT / 'macos' / f'{name}.swift' for name in APP_SOURCES]
-    subprocess.run(command + list(map(str, sources)) + [str(ROOT / 'tests/DesktopSurfaceChecks.swift'), '-o', str(executable)], check=True)
+    sources.extend(ROOT / 'tests' / name for name in ['DesktopSurfaceChecks.swift', 'WorkbenchChecks.swift', 'PerformanceChecks.swift', 'WorkbenchReplay.swift'])
+    subprocess.run(command + list(map(str, sources)) + ['-o', str(executable)], check=True)
     with (bundle / 'Contents/Info.plist').open('wb') as stream:
         plistlib.dump({'CFBundleIdentifier': 'local.qiushan.CodexPulse.DesktopPreview', 'CFBundleName': 'Codex Pulse Preview', 'CFBundleExecutable': 'DesktopPreview', 'CFBundlePackageType': 'APPL', 'NSHighResolutionCapable': True}, stream)
     subprocess.run(['codesign', '--force', '--sign', '-', str(bundle)], check=True)
     if args.build_only:
         print(bundle)
+    elif args.replay:
+        subprocess.run([str(executable), "--replay"], check=True)
+    elif args.benchmark:
+        subprocess.run([str(executable), '--benchmark'], check=True)
+    elif args.workbench_only:
+        subprocess.run([str(executable), str(out / 'images'), '--workbench-only'] + (['--composited'] if args.composited else []), check=True)
     elif args.interactive:
         subprocess.Popen([str(executable), '--interactive'], stdout=subprocess.DEVNULL, stderr=(out / 'interactive.log').open('w'))
         print(bundle)

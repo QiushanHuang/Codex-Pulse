@@ -4,6 +4,37 @@ import CoreGraphics
 @main struct DesktopPresentationTests {
  static func main() throws {
   let monitors=[DesktopDisplay(id:"left",name:"Left",frame:CGRect(x:-1600,y:0,width:1600,height:1000)),DesktopDisplay(id:"main",name:"Main",frame:CGRect(x:0,y:0,width:1440,height:900))]
+  precondition(DesktopPreferences(["sidebarLayout":"vertical"]).sidebarLayout == .detail,
+               "the former compact click layout should open the new overview until a new click layout is selected")
+  let follow=DesktopPreferences(["sidebarFollowPrimary":true,"sidebarScreenID":"left","sidebarClickLayout":"vertical"])
+  precondition(follow.sidebarLayout == .vertical)
+  precondition(follow.sidebarDisplayID(primary:"main",previous:"left",available:["left","main"])=="main")
+  precondition(follow.sidebarDisplayID(primary:"left",previous:"main",available:["left","main"])=="left")
+  let fixed=DesktopPreferences(["sidebarScreenID":"left"])
+  precondition(fixed.sidebarDisplayID(primary:"main",previous:"main",available:["left","main"])=="left")
+  precondition(fixed.sidebarDisplayID(primary:"main",previous:"left",available:["main"])=="main")
+  let rail=SidebarGeometry.quotaDetail(in:monitors[1].frame,handle:CGRect(x:1386,y:840,width:48,height:48),side:.right,size:CGSize(width:112,height:348))
+  precondition(monitors[1].frame.contains(rail) && rail.width==112 && rail.maxX<1386)
+  for display in monitors {
+   for side in SidebarSide.allCases {
+    for anchorPosition in [0.0,0.4,1.0] {
+     let handle=SidebarGeometry.handle(in:display.frame,side:side,position:anchorPosition)
+     let rail=SidebarGeometry.hoverRail(in:display.frame,handle:handle,side:side,count:3)
+     precondition(display.frame.contains(rail) && rail.contains(handle),"hover expansion must keep the pointer in the native handle")
+     precondition(side == .left ? rail.minX==display.frame.minX:rail.maxX==display.frame.maxX,
+                  "the rail touches the display edge immediately")
+     let first=SidebarGeometry.hoverRowCenter(in:rail,index:0,count:3)
+     let last=SidebarGeometry.hoverRowCenter(in:rail,index:2,count:3)
+     precondition(first>last && first<rail.maxY && last>rail.minY)
+     let preview=SidebarGeometry.hoverPreview(in:display.frame,rail:rail,side:side,rowCenterY:last,size:CGSize(width:324,height:280))
+     precondition(display.frame.contains(preview) && !preview.intersects(rail) && preview.minY<=last && last<=preview.maxY)
+     precondition(side == .left ? preview.minX==rail.maxX:preview.maxX==rail.minX,
+                  "the callout tip reaches its selected source with no seam")
+     let tip=SidebarGeometry.arrowOffset(in:preview,rowCenterY:last)
+     precondition(abs(preview.maxY-tip-last)<1,"the callout points at the row after screen clamping")
+    }
+   }
+  }
   precondition(DesktopDocking.target(at:CGPoint(x:-1590,y:500),displays:monitors)?.side == .left)
   precondition(DesktopDocking.target(at:CGPoint(x:1430,y:500),displays:monitors)?.screenID == "main")
   precondition(DesktopDocking.target(at:CGPoint(x:-10,y:500),displays:monitors)?.side == .right)
@@ -12,7 +43,21 @@ import CoreGraphics
   precondition(DesktopDocking.target(for:CGRect(x:0,y:200,width:220,height:180),displays:monitors)?.side == .left)
   precondition(DesktopDocking.target(for:CGRect(x:500,y:200,width:220,height:180),displays:monitors)==nil)
   let clear=DesktopPreferences(GlassPreset.crystal.configuration)
+  let darkGlass=DesktopPreferences(["glassBackgroundTone":"dark","glassTransparency":1])
+  let deeperGlass=DesktopPreferences(["glassBackgroundTone":"deeper","glassTransparency":1])
+  precondition(darkGlass.prefersDarkGlass && deeperGlass.glassAppearance.darkeningOpacity>darkGlass.glassAppearance.darkeningOpacity)
+  precondition(darkGlass.glassAppearance.darkeningOpacity>clear.glassAppearance.darkeningOpacity)
+  precondition(!DesktopPreferences(["glassBackgroundTone":"deeper","sidebarStyle":"solid"]).prefersDarkGlass)
+  precondition(SidebarGeometry.hoverPreviewSize(source:.codex,showsTasks:false,measuredHeight:390.2).height==391)
+  precondition(SidebarGeometry.hoverPreviewSize(source:.codex,showsTasks:false,measuredHeight:.nan).height==454)
   let soft=DesktopPreferences(GlassPreset.soft.configuration)
+  let mintRing=DesktopPreferences(GlassPreset.mintRing.configuration)
+  let mintPanel=mintRing.glassAppearance.softened
+  precondition(mintRing.glassAppearance.renderedMaterial == .clear && mintPanel.renderedMaterial == .regular)
+  precondition(mintPanel.tintStrength==mintRing.glassAppearance.tintStrength,"frosting the card must preserve the preset's tint")
+  precondition(mintRing.sidebarStyle == .glass && mintRing.glassMaterial == .clear && mintRing.glassTransparency==1)
+  precondition(mintRing.ringCenter == .percentage && mintRing.innerRingColor=="#A6D9CB" && !mintRing.miniRingLowWarning)
+  precondition(DesktopPreferences().miniRingLowWarning,"the preset changes only a selected ring's low-quota color")
   precondition(clear.glassMaterial == .clear && clear.glassTransparency>soft.glassTransparency)
   precondition(soft.glassMaterial == .regular)
   let legacy=DesktopPreferences(["glassTransparency":1.0,"outerRingColor":"#AABBCC"])
@@ -43,9 +88,17 @@ import CoreGraphics
    }
   }
   let defaults=DesktopPreferences()
-  precondition(defaults.glassTransparency==0.98 && defaults.outerRingColor==nil && defaults.innerRingColor==nil)
+  let options=DesktopPreferences(["sidebarHandleStyle":"dots", "sidebarHandleColor":"#FF8800", "quotaGraceMinutes":7.0])
+  precondition(options.sidebarHandleStyle == .dots && options.sidebarHandleColor == "#FF8800" && options.quotaGraceMinutes == 7)
+  precondition(SidebarHandleStyle.dots.levels(remaining: 37.5) == [1,0.5,0,0])
+  precondition(SidebarHandleStyle.dots.levels(remaining: 0) == [0,0,0,0])
+  precondition(defaults.glassTransparency==1 && defaults.outerRingColor==nil && defaults.innerRingColor==nil)
+  precondition(clear.glassAppearance.material == .clear && clear.glassAppearance.tintStrength>=0.5,
+               "the clear glass default must protect text over light wallpaper")
+  precondition(DesktopGlassAppearance(material:.clear,transparency:0).tintStrength>clear.glassAppearance.tintStrength,
+               "the user can still adjust how strongly clear glass is tinted")
   precondition(DesktopPreferences(["glassTransparency":2.0]).glassTransparency==1)
-  precondition(DesktopPreferences(["glassTransparency":Double.nan]).glassTransparency==0.98)
+  precondition(DesktopPreferences(["glassTransparency":Double.nan]).glassTransparency==1)
   precondition(DesktopPreferences(["outerRingColor":"#ff8822", "innerRingColor":"invalid"]).outerRingColor=="#FF8822")
   precondition(DesktopPreferences(["innerRingColor":"invalid"]).innerRingColor==nil)
   precondition(defaults.stickySize == .standard && !defaults.sidebarEnabled)
@@ -69,13 +122,12 @@ import CoreGraphics
   precondition(DesktopPreferences(["stickySize":"compact","miniDiameter":40.0]).stickyContentSize==StickySize.compact.contentSize)
   precondition(StickySize.mini.contentSize == CGSize(width:96,height:96),"mini must be a small square ring without a wide card")
   precondition(StickySize.compact.contentSize.width==220,"compact must be narrower than the previous 280-point card")
-  precondition(defaults.sidebarBadge == .waveform,"retain the existing logo option by default")
   precondition(defaults.sidebarContent.sections == [.quota,.reset,.tasks],"default details must be simpler")
   let choices:[String:Any]=["sidebarBadge":"remaining","sidebarShowQuota":false,"sidebarShowReset":true,"sidebarShowConsumption":true,"sidebarShowTasks":true,"sidebarTaskLimit":1]
   let chosen=DesktopPreferences(choices)
-  precondition(chosen.sidebarBadge == .remaining && !chosen.sidebarContent.shows(.quota))
+  precondition(!chosen.sidebarContent.shows(.quota))
   precondition(!chosen.sidebarContent.shows(.reset) && !chosen.sidebarContent.shows(.consumption),"hidden quotas must not leak their detail rows")
-  precondition(!chosen.sidebarContent.showsTabs && chosen.sidebarContent.shows(.tasks))
+  precondition(chosen.sidebarContent.shows(.tasks))
   precondition(chosen.sidebarContent.preferredHeight(quotaCount:2,taskCount:8)<defaults.sidebarContent.preferredHeight(quotaCount:2,taskCount:8),"less content should use a shorter panel")
   precondition(SidebarContent(["sidebarTaskLimit":100]).taskLimit==8)
   precondition(SidebarContent(["sidebarTaskLimit":0]).taskLimit==1)
@@ -94,29 +146,16 @@ import CoreGraphics
   for screen in [CGRect(x:0,y:24,width:1440,height:850),CGRect(x:-1920,y:-250,width:1920,height:1080),CGRect(x:0,y:0,width:320,height:400)] {
    for side in SidebarSide.allCases {
     for position in [-1.0,0,0.5,1,2,Double.nan] {
-     for tucked in [false,true] {
-      let handle=SidebarGeometry.handle(in:screen,side:side,position:position,tucked:tucked)
-      precondition(screen.contains(handle),"handle must stay on the usable display")
-      let detail=SidebarGeometry.detail(in:screen,handle:handle,side:side)
-      precondition(screen.contains(detail),"details must be clamped even near corners")
-      if screen.width>600 {precondition(!handle.intersects(detail),"details must not cover the handle")}
-     }
+     let handle=SidebarGeometry.handle(in:screen,side:side,position:position)
+     precondition(screen.contains(handle) && handle.width==12,"the only closed state is the narrow edge entry")
+     let detail=SidebarGeometry.detail(in:screen,handle:handle,side:side)
+     precondition(screen.contains(detail),"details must be clamped even near corners")
+     if screen.width>600 {precondition(!handle.intersects(detail),"details must not cover the handle")}
     }
    }
-   let center=SidebarGeometry.handle(in:screen,side:.left,position:0.5,tucked:false)
+   let center=SidebarGeometry.handle(in:screen,side:.left,position:0.5)
    precondition(abs(SidebarGeometry.position(centerY:center.midY,in:screen)-0.5)<0.001)
   }
-  var state=SidebarInteraction()
-  state.hideIfIdle();precondition(state.tucked)
-  state.hover(true);precondition(!state.tucked)
-  state.hideIfIdle();precondition(!state.tucked,"hover must prevent auto-hide")
-  state.toggleDetails();state.hover(false);state.hideIfIdle()
-  precondition(state.expanded && !state.tucked,"an open panel must hold the handle visible")
-  state.dismiss();state.hideIfIdle();precondition(state.tucked && !state.expanded)
-  state.setAutoHide(false);state.hideIfIdle();precondition(!state.tucked)
-  state.toggleDetails();state.toggleDetails();precondition(!state.expanded)
-  state.setAutoHide(true);state.hideIfIdle();precondition(state.tucked)
-  state.reset();precondition(!state.expanded && !state.tucked && !state.pointerInside)
   let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer {try? FileManager.default.removeItem(at:directory)}
   let store=PulseConfigurationStore(directory:directory)
@@ -132,7 +171,7 @@ import CoreGraphics
   _=try store.saveWindowSettings(["miniDiameter":57.0])
   let reread=try PulseConfigurationStore(directory:directory).read()
   let reopenedChoices=DesktopPreferences(reread["windowSettings"] as! [String:Any])
-  precondition(reopenedChoices.sidebarBadge == chosen.sidebarBadge && reopenedChoices.sidebarContent == chosen.sidebarContent)
+  precondition(reopenedChoices.sidebarContent == chosen.sidebarContent)
   precondition(reopenedChoices.stickySize == .mini && reopenedChoices.sidebarSide == .left,"new choices must not reset earlier window preferences")
   precondition(reopenedChoices.miniDiameter==57,"custom ring size must survive reopening the configuration")
   for action in MiniRingClickAction.allCases {

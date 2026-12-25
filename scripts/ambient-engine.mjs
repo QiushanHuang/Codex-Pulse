@@ -90,13 +90,71 @@ const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v)),tau=Math.PI*2,wrap=x=
 const hex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
 const mix=(a,b,t)=>a.map((c,i)=>c*(1-t)+b[i]*t);
 function gradient(colors,u){const v=clamp(u)*(colors.length-1),i=Math.floor(v);return mix(colors[i],colors[Math.min(i+1,colors.length-1)],v-i);}
+
+export function normalizeLowLight(value={}){
+ const color=(input,other)=>typeof input==='string'&&/^#[0-9a-f]{6}$/i.test(input)?input.toUpperCase():other;
+ const zones=Array.isArray(value?.zones)?value.zones:['letters','numbers','modifiers','space'];
+ return {enabled:value?.enabled===true,scope:['typing','all','selected'].includes(value?.scope)?value.scope:'typing',
+  zones:Object.keys(zoneNames).filter(id=>zones.includes(id)),
+  pattern:['solid','horizontal','vertical'].includes(value?.pattern)?value.pattern:'solid',
+  color:color(value?.color,'#FFD0A0'),endColor:color(value?.endColor,'#ABCFFF'),
+  brightness:Number.isFinite(value?.brightness)?clamp(value.brightness):.12};
+}
+
+export function lowLightColors(value){
+ const settings=normalizeLowLight(value);
+ if(!settings.enabled)return {};
+ const zones=settings.scope==='typing'?['letters','numbers','modifiers','space']:settings.zones;
+ const selected=keys.filter(key=>!key.protected&&(settings.scope==='all'||zones.includes(key.zone)));
+ if(!selected.length)return {};
+ const coordinate=key=>settings.pattern==='vertical'?key.y:key.x+key.w/2;
+ const positions=selected.map(coordinate),start=Math.min(...positions),span=Math.max(...positions)-start;
+ const first=hex(settings.color),last=hex(settings.endColor);
+ return Object.fromEntries(selected.map(key=>{
+  const ratio=settings.pattern==='solid'||span===0?0:(coordinate(key)-start)/span;
+  return [key.id,mix(first,last,ratio).map(channel=>channel*settings.brightness)];
+ }));
+}
+
+const ambientKeys=keys.filter(k=>!k.protected);
+const inputKeys=new Map(ambientKeys.map(k=>[k.id,k]));
+function responseSeconds(p,period){
+ return p.effect==='heat'||p.effect==='trail'?8:Math.max(.4,period??p.period);
+}
+
+// The worker can return to device playback as soon as the final key has faded.
+// The eight-second retention cap is independent of the shape of a longer fade.
+export function activeAmbientInputs(p,time,events,period){
+ if(p.category!=='reactive'||!events?.length)return [];
+ const lifetime=Math.min(8,responseSeconds(p,period));
+ // The worker normally retains at most 64 events. Ignore future inputs before
+ // applying that bound to a longer replay so scheduled keys can't evict live ones.
+ const recent=events.length>64?events.filter(e=>time-e.at>=0&&time-e.at<8).slice(-64):events;
+ return recent.filter(e=>{
+  const age=time-e.at;
+  return age>=0&&age<lifetime&&inputKeys.has(e.id);
+ });
+}
+
 export function render(p,time,options={}){
+ return createAmbientRenderer(p,options)(time);
+}
+
+// A single packet can contain 64 frames. Resolve the constant palette, zone
+// gains and low-light gradient once for the packet, never across settings.
+export function createAmbientRenderer(p,options={}){
  const pal=palettes[options.palette??p.palette]??palettes.amber,colors=pal.colors.map(hex);
  const gains={...(profiles[options.profile??p.profile]??profiles.balanced).values,...options.zones};
  const brightness=clamp(Number.isFinite(options.brightness)?options.brightness:1);
- const t=time/Math.max(.5,options.period??p.period),output={};
- const events=(options.events??[]).slice(-64).filter(e=>time-e.at>=0&&time-e.at<8).map(e=>({...e,key:keys.find(k=>k.id===e.id)})).filter(e=>e.key&&!e.key.protected);
- for(const k of keys){if(k.protected)continue;let u=(k.x+k.w/2)/18.5,v=k.y/5.3,color=colors[0],energy=1;
+ const period=Math.max(.5,options.period??p.period),baseLight=lowLightColors(options.lowLight);
+ const life=responseSeconds(p,options.period),inputs=options.events?.slice(-64);
+ return time=>{
+ const t=time/period,output={};
+ const events=activeAmbientInputs(p,time,inputs,options.period).map(e=>{
+  const age=time-e.at;
+  return {key:inputKeys.get(e.id),age,fade:Math.pow(1-age/life,1.6)};
+ });
+ for(const k of ambientKeys){let u=(k.x+k.w/2)/18.5,v=k.y/5.3,color=colors[0],energy=1,response=0;
  const isG=k.zone==='gkeys',lane=clamp((k.y-1.3)/4),spread=(k.x+1.5)/20;
  switch(p.effect){
  case 'g-jewels':color=gradient(colors,lane);energy=isG?1:.65;break;
@@ -134,28 +192,38 @@ export function render(p,time,options={}){
  }
  if(p.category==='reactive'){
  let glow=0,hue=1;energy=.13;
- for(const e of events){const age=time-e.at,life=p.effect==='heat'||p.effect==='trail'?8:Math.max(.4,options.period??p.period);if(age>=life)continue;
- const dx=k.x+k.w/2-e.key.x-e.key.w/2,dy=k.y-e.key.y,d=Math.hypot(dx,dy),fade=Math.pow(1-age/life,1.6);let g=0;
+ for(const e of events){
+ const {age,fade}=e;
+ const dx=k.x+k.w/2-e.key.x-e.key.w/2,dy=k.y-e.key.y;let g=0;
  switch(p.effect){
  case 'g-lane':g=(Math.abs(dy)<.3&&(isG||e.key.zone==='gkeys'))?fade:0;break;
- case 'g-fan':g=(isG||e.key.zone==='gkeys')?Math.exp(-Math.pow(d-age*10,2)/12)*fade:0;break;
+ case 'g-fan':g=(isG||e.key.zone==='gkeys')?Math.exp(-Math.pow(Math.hypot(dx,dy)-age*10,2)/12)*fade:0;break;
  case 'g-echo':g=(isG||e.key.zone==='gkeys')?Math.exp(-Math.abs(dy)*.65)*fade:0;break;
  case 'g-chord':g=fade*(isG||Math.abs(dy)<.3?1:.5);break;
- case 'echo':g=k.id===e.id?fade:0;break;
- case 'splash':g=Math.exp(-Math.pow(d-age*5,2)/.8)*fade;break;
- case 'cross':g=(Math.abs(dx)<.6||Math.abs(dy)<.2)?Math.exp(-Math.pow(d-age*7,2)/2)*fade:0;break;
- case 'heat':g=Math.exp(-d*d/1.5)*fade*.5;break;
+ case 'echo':g=k===e.key?fade:0;break;
+ case 'splash':g=Math.exp(-Math.pow(Math.hypot(dx,dy)-age*5,2)/.8)*fade;break;
+ case 'cross':g=(Math.abs(dx)<.6||Math.abs(dy)<.2)?Math.exp(-Math.pow(Math.hypot(dx,dy)-age*7,2)/2)*fade:0;break;
+ case 'heat':{const d=Math.hypot(dx,dy);g=Math.exp(-d*d/1.5)*fade*.5;break;}
  case 'rowecho':g=Math.abs(dy)<.2?fade:0;break;
  case 'zoneecho':g=k.zone===e.key.zone?fade:0;break;
- case 'trail':g=k.id===e.id?fade:0;break;
+ case 'trail':g=k===e.key?fade:0;break;
  case 'bloom':g=fade*.75;break;
  }
- glow=p.effect==='heat'?clamp(glow+g):Math.max(glow,g);if(g>0)hue=wrap(e.key.x*.137+e.key.y*.31);
+ glow=p.effect==='heat'?clamp(glow+g):Math.max(glow,g);if(g>0&&p.effect==='trail')hue=wrap(e.key.x*.137+e.key.y*.31);
  }
  color=p.effect==='heat'?gradient(colors,glow):mix(colors[0],p.effect==='trail'?gradient(colors,hue):colors[colors.length-1],glow);energy+=.87*glow;
+ response=glow;
  }
  const gain=brightness*clamp(gains[k.zone]??1)*energy;
- output[k.id]=color.map(c=>Math.round(clamp(c*gain,0,255)));
+ let rgb=color.map(c=>c*gain);
+ if(baseLight[k.id]){
+   const background=baseLight[k.id].map(c=>c*brightness);
+   // Keep the existing response at normal intensity; only its faint tail blends into the base.
+   if(p.category==='reactive'&&response<.12)rgb=mix(background,rgb,response/.12);
+   if(p.category!=='reactive'&&Math.max(...rgb)<Math.max(...background))rgb=background;
+ }
+ output[k.id]=rgb.map(c=>Math.round(clamp(c,0,255)));
  }
  return output;
+ };
 }

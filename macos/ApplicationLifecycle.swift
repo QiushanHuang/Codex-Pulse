@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @MainActor
 final class PulseApplicationDelegate: NSObject, NSApplicationDelegate {
@@ -42,4 +43,31 @@ final class PulseApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showWindow() {reopen?()}
+}
+
+/// Launch Services can deliver a foreground launch without presenting the
+/// first SwiftUI Window. Only recover during the first launch transaction.
+/// A user closing or minimizing the window must never cause it to reopen.
+@MainActor final class InitialWindowGate: ObservableObject {
+    private var armed = false
+    private var appeared = false
+    private var checked = false
+
+    func didPresent() { appeared = true }
+
+    func schedule(open: @escaping @MainActor () -> Void) {
+        guard !armed, !appeared else { return }
+        armed = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            let existing = NSApp.windows.contains { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }
+            if self.shouldOpen(hasWindow: existing, hidden: NSApp.isHidden) { open() }
+        }
+    }
+
+    func shouldOpen(hasWindow: Bool, hidden: Bool) -> Bool {
+        guard !checked else { return false }
+        checked = true
+        return !appeared && !hasWindow && !hidden
+    }
 }

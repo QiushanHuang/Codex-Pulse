@@ -1,3 +1,5 @@
+import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +25,96 @@ class RemoteNotificationTests(unittest.TestCase):
     def sample(self, reset=1000, used=90, account='A', at=900):
         return dict(accountKey=account, windows=core.normalize(usage(used, reset)),
                     quotaAt=at, quotaError=None)
+
+    def worker_ticks(self, count, callback=lambda _: None):
+        class Clock:
+            now = 900
+            def wait(self, delay):
+                self.now += delay
+                if self.now > 900+count*5:
+                    return True
+                callback(self.now)
+                return False
+        clock = Clock()
+        (self.root/'config.json').write_text(json.dumps({'quotaNotificationSettings': self.settings}))
+        with patch('codex_pulse.remote_notifications.time.time', side_effect=lambda: clock.now):
+            worker = self.engine.start_worker(clock)
+            worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+
+    def test_empty_queue_checks_use_no_write_transactions_and_close_reader(self):
+        self.engine.observe(self.sample(), self.settings, 900)
+        connections, closed, statements = [], [], []
+        connect = sqlite3.connect
+        class Reader(sqlite3.Connection):
+            def close(self):
+                closed.append(self)
+                super().close()
+        def tracked(*args, **kwargs):
+            db = connect(*args, **kwargs, factory=Reader)
+            db.set_trace_callback(statements.append)
+            connections.append(db)
+            return db
+        with patch('codex_pulse.remote_notifications.sqlite3.connect', side_effect=tracked):
+            self.worker_ticks(24)
+        self.assertEqual(len(connections), 1)
+        self.assertFalse(any(s.startswith(('UPDATE','BEGIN','INSERT')) for s in statements))
+        self.assertEqual(closed, connections)
+
+    def test_worker_honors_external_queue_updates_due_times_recovery_and_cancellation(self):
+        from codex_pulse.remote_notifications import settings_key
+        self.engine.observe(self.sample(), self.settings, 900)
+        key = settings_key(self.settings)
+        seen = []
+        def tick(now):
+            if now == 910:
+                with self.engine.db() as writer:
+                    self.engine.enqueue(writer, 'external', key, 'example', 920)
+                    self.engine.enqueue(writer, 'interrupted', key, 'other', 930)
+                    writer.execute("UPDATE alerts SET state='sending', attempts=1 WHERE id='interrupted'")
+                    self.engine.enqueue(writer, 'cancel', key, 'later', 950)
+            if now == 935:
+                (self.root/'config.json').write_text(json.dumps({'quotaNotificationSettings': {'enabled':False}}))
+            self.engine.deliver = lambda *a: seen.append((now, a[-1]))
+        self.worker_ticks(12, tick)
+        self.assertEqual(seen, [(920,'external'), (930,'interrupted')])
+        with self.engine.db() as db:
+            self.assertEqual(db.execute("SELECT state FROM alerts WHERE id='cancel'").fetchone(), ('cancelled',))
+
+    def test_worker_reopens_replaced_database_and_waits_for_confirmation_after_restart(self):
+        from codex_pulse.remote_notifications import RemoteNotifications, settings_key
+        self.engine.observe(self.sample(), self.settings, 900)
+        replacement = RemoteNotifications(self.root/'replacement', deliver=lambda *a: None)
+        replacement.observe(self.sample(), self.settings, 900)
+        with replacement.db() as db:
+            replacement.enqueue(db, 'replaced', settings_key(self.settings), 'message', 910)
+        def replace(now):
+            if now == 910:
+                replacement.path.replace(self.engine.path)
+        self.worker_ticks(3, replace)
+        self.assertEqual([call[-1] for call in self.sent], ['replaced'])
+        with self.engine.db() as db:
+            self.engine.enqueue(db, 'restart', settings_key(self.settings), 'message', 910)
+        self.engine = RemoteNotifications(self.root, deliver=lambda *a: self.sent.append(a))
+        self.worker_ticks(3)
+        self.assertEqual(len(self.sent), 1)
+        self.engine.observe(self.sample(), self.settings, 900)
+        self.worker_ticks(3)
+        self.assertEqual([call[-1] for call in self.sent], ['replaced', 'restart'])
+
+    def test_notification_baseline_accepts_existing_windows_without_copying_chart_history(self):
+        sample = self.sample()
+        sample['windows'][0]['history'] = [{'at':800, 'remaining':10}]*240
+        self.engine.observe(sample, self.settings, 900)
+        with self.engine.db() as db:
+            baseline = json.loads(db.execute('SELECT data FROM baseline').fetchone()[0])
+            self.assertNotIn('history', baseline['windows'][0])
+            # Existing installations may have stored the chart alongside the counters.
+            baseline['windows'] = sample['windows']
+            db.execute('UPDATE baseline SET data=?', (json.dumps(baseline),))
+        self.engine.observe(self.sample(2000, 0, at=1100), self.settings, 1100)
+        self.engine.dispatch(self.settings, 1100)
+        self.assertEqual(len(self.sent), 1)
 
     def test_confirmed_natural_reset_only_once_across_restart(self):
         self.engine.observe(self.sample(), self.settings, 900)

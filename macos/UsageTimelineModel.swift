@@ -100,9 +100,45 @@ enum UsageTimelineMetric:String,CaseIterable,Identifiable {
         switch self {
         case .creditBalance:return report.creditPoints
         case .creditDrop:return report.creditChanges.filter{$0.value>0}
-        case .quota:return (report.quotas.first{$0.id==quotaID} ?? report.quotas.first)?.points ?? []
+        case .quota:
+            if quotaID.isEmpty { return report.quotas.first?.points ?? [] }
+            return report.quotas.first { $0.id == quotaID }?.points ?? []
         case .tokens:return report.tokenPoints
-        case .tokenRate:return report.tokenPoints.map{UsageTimelinePoint(at:$0.at,value:$0.perMinute ?? 0)}
+        case .tokenRate:
+            return report.tokenPoints.compactMap { point in
+                point.perMinute.map { UsageTimelinePoint(at: point.at, value: $0) }
+            }
         }
+    }
+}
+
+/// A refresh of a rolling range can keep the last complete graph visible.
+/// Never reuse data across accounts, different filters or a custom time edit.
+struct UsageQuery: Equatable {
+    let account: String?
+    let window: UsageTimeWindow
+    let task: String
+    let preset: String
+
+    func canDisplay(_ prior: Self?) -> Bool {
+        guard let prior, window.valid, prior.window.valid,
+              let account, !account.isEmpty, account == prior.account, task == prior.task,
+              preset == prior.preset else { return false }
+        return window == prior.window || (preset != "custom" && window.duration == prior.window.duration)
+    }
+}
+
+extension Array where Element == UsageTimelinePoint {
+    /// The history reader returns chronological series, including bucketed samples.
+    func closest(to time: Double) -> UsageTimelinePoint? {
+        guard !isEmpty, time.isFinite else { return nil }
+        var lo = 0, hi = count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if self[mid].at < time { lo = mid + 1 } else { hi = mid }
+        }
+        if lo == 0 { return first }
+        if lo == count { return last }
+        return time - self[lo - 1].at <= self[lo].at - time ? self[lo - 1] : self[lo]
     }
 }

@@ -88,6 +88,44 @@ test('native animation uploads all frames in one temporary effect',()=>{
   assert.equal(Object.keys(p.effectPackage.info.keyframeInfo?.keyframeMap??{}).length,2);
   assert.equal(p.effectMetadata.keyframeMetadata.direction,'CYCLE');
 });
+
+test('RGB transport preserves slot metadata and unknown colors without sharing mutable data',()=>{
+ const input=structuredClone(base);
+ input.infoMap.PERKEY_CUSTOM={
+   labels:['custom'],perKeyMap:{metadata:{label:'group'},colorCodeMap:{
+     1:{rgba:{red:.5,green:1.1,blue:-.2,alpha:.8},tag:'zone'},
+     2:{hex:'#012ABC',metadata:{label:'other'}}
+   }}
+ };
+ input.infoMap.OPAQUE={metadata:{label:'opaque'}};
+ const original=structuredClone(input);
+ const slots=viewerPayload('k',input).effectPackage.info.fixedInfo.lightingSlots.infoMap;
+ const custom=slots.PERKEY_CUSTOM;
+ assert.deepEqual(custom.perKeyMap.colorCodeMap[1],{hex:'#80FF00',tag:'zone'});
+ assert.deepEqual(custom.perKeyMap.colorCodeMap[2],{hex:'#012ABC',metadata:{label:'other'}});
+ custom.labels.push('changed');
+ custom.perKeyMap.metadata.label='changed';
+ custom.perKeyMap.colorCodeMap[2].metadata.label='changed';
+ slots.OPAQUE.metadata.label='changed';
+ assert.deepEqual(input,original);
+});
+
+test('generated frame colors and nested metadata remain independent of the base and other frames',()=>{
+ const input=structuredClone(base);
+ const keys=input.infoMap.PERKEY_KEYBOARD.perKeyMap.colorCodeMap;
+ keys[68].metadata={source:'test'};
+ input.infoMap.PERKEY_BRANDING.settings={mode:'user'};
+ input.extra={list:[1]};
+ const before=structuredClone(input);
+ const [first,second]=renderPlan(input,snapshot({tasks:[{status:'active'}]}),101).frames;
+ const expected=structuredClone(second);
+ key(first,4).blue=0;
+ first.infoMap.PERKEY_KEYBOARD.perKeyMap.colorCodeMap[68].metadata.source='updated';
+ first.infoMap.PERKEY_BRANDING.settings.mode='updated';
+ first.extra.list.push(2);
+ assert.deepEqual(second,expected);
+ assert.deepEqual(input,before);
+});
 test('reset has a brief fast stage and settles back to live behavior',()=>{
   const s=snapshot({events:[{kind:'reset',at:100}],tasks:[{status:'active'}]});
   const flash=renderPlan(base,s,100.2);

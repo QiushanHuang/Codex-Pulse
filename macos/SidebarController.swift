@@ -12,6 +12,11 @@ final class SidebarPanel:NSPanel {
     }
     override var canBecomeKey:Bool {acceptsKeyboard}
     override var canBecomeMain:Bool {false}
+    func presentForClick() {
+        if !NSApp.isActive {NSApp.activate()}
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(nil)
+    }
     func contextMenu(for event:NSEvent)->NSMenu? {
         guard event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) else {return nil}
         return contextMenuProvider?()
@@ -28,16 +33,24 @@ final class SidebarPanel:NSPanel {
     }
 }
 
+enum SidebarHoverSurface { case handle, detail, preview }
+
 @MainActor final class SidebarController:NSObject,ObservableObject {
-    @Published private(set) var interaction=SidebarInteraction()
+    @Published private(set) var overviewOpen=false
+    @Published private(set) var railOpen=false
+    @Published private(set) var hoverSource:SidebarQuotaSource?
+    @Published private(set) var hoverTipOffset=CGFloat.zero
     private weak var model:PulseModel?
     private var preferences=DesktopPreferences()
     private(set) var handlePanel:SidebarPanel?
     private(set) var detailPanel:SidebarPanel?
-    private var hideTimer:Timer?
+    private(set) var hoverDetailPanel:SidebarPanel?
+    private var railTimer:Timer?
+    private var previewHideTimer:Timer?
     private var globalClick:Any?
     private var localEvents:Any?
     private var screenObserver:NSObjectProtocol?
+    private var accessibilityObserver:NSObjectProtocol?
     private var keyObserver:NSObjectProtocol?
     private var resizeObserver:NSObjectProtocol?
     private var preservingResizeFrame=false
@@ -45,7 +58,9 @@ final class SidebarPanel:NSPanel {
     private var currentScreenID=""
     private var dragOrigin:CGFloat?
     private var dragPosition:Double?
-    private var hovering:Set<String>=[]
+    private var hovering:Set<SidebarHoverSurface>=[]
+    private var pointedSource:SidebarQuotaSource?
+    private(set) var measuredPreviewHeight:CGFloat?
     private var pendingPreferences:DesktopPreferences?
     private var configurationScheduled=false
     private var presentationReady=false
@@ -61,11 +76,17 @@ final class SidebarPanel:NSPanel {
     var selectedDisplayID:String {screen.map{Self.screenID($0)} ?? ""}
     func selectDisplay(_ id:String) {
         guard displays.contains(where:{$0.id==id}) else{return}
-        model?.saveDesktopSettings(["sidebarScreenID":id])
+        model?.saveDesktopSettings(["sidebarScreenID":id,"sidebarFollowPrimary":false])
     }
     func trackMenu(_ tracking:Bool) {
         contextMenuTracking=tracking
-        if tracking {hideTimer?.invalidate();hideTimer=nil} else {scheduleHide()}
+        if tracking {
+            railTimer?.invalidate();railTimer=nil
+            previewHideTimer?.invalidate();previewHideTimer=nil
+        } else {
+            refreshRail()
+            schedulePreviewHide()
+        }
     }
 
     init(model:PulseModel) {
@@ -74,14 +95,19 @@ final class SidebarPanel:NSPanel {
         screenObserver=NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main){[weak self] _ in
             MainActor.assumeIsolated {self?.objectWillChange.send();self?.positionPanels()}
         }
+        accessibilityObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main){[weak self] _ in
+            MainActor.assumeIsolated {self?.updateChrome()}
+        }
     }
     static func screenID(_ screen:NSScreen)->String {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? ""
     }
     private var screen:NSScreen? {
-        if !preferences.sidebarScreenID.isEmpty,let match=NSScreen.screens.first(where:{Self.screenID($0)==preferences.sidebarScreenID}) {return match}
-        if let match=NSScreen.screens.first(where:{Self.screenID($0)==currentScreenID}) {return match}
-        return NSScreen.main ?? NSScreen.screens.first
+        let screens=NSScreen.screens
+        let primary=String(CGMainDisplayID())
+        let previous=currentScreenID.isEmpty ? NSScreen.main.map(Self.screenID) ?? "" : currentScreenID
+        let selected=preferences.sidebarDisplayID(primary:primary,previous:previous,available:screens.map(Self.screenID))
+        return screens.first {Self.screenID($0)==selected}
     }
     func configure(_ next:DesktopPreferences) {
         // PulseModel may be initialized inside SwiftUI's StateObject graph update.
@@ -106,26 +132,39 @@ final class SidebarPanel:NSPanel {
     private func applyConfiguration(_ next:DesktopPreferences) {
         let changed=preferences != next
         preferences=next
-        guard next.sidebarEnabled else {disable();return}
-        if handlePanel==nil {createPanels()}
-        if changed {
-            interaction.setAutoHide(next.sidebarAutoHide)
+        guard next.sidebarEnabled else {
+            if handlePanel != nil {disable()}
+            return
+        }
+        if handlePanel==nil {
+            createPanels()
+        } else if changed {
+            if let hoverSource,!railSources.contains(hoverSource) {clearHoverSource()}
+            refreshRail()
             positionPanels()
-            scheduleHide()
         }
         applyAppearance()
     }
     func applyAppearance() {
         guard let model else{return}
-        let appearance:NSAppearance?=model.appearance == .system ? nil:NSAppearance(named:model.appearance == .dark ? .darkAqua:.aqua)
-        handlePanel?.appearance=appearance;detailPanel?.appearance=appearance
+        let choice=preferences.prefersDarkGlass ? PulseAppearance.dark:model.appearance
+        let appearance:NSAppearance?=choice == .system ? nil:NSAppearance(named:choice == .dark ? .darkAqua:.aqua)
+        for case let panel? in [handlePanel,detailPanel,hoverDetailPanel] where panel.appearance?.name != appearance?.name {
+            panel.appearance=appearance
+        }
+    }
+    private func updateChrome() {
+        let freestanding=preferences.sidebarLayout.showsDials && preferences.sidebarStyle == .glass
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        (detailPanel?.contentView as? DesktopGlassView)?.configure(
+            freestanding ? nil:preferences.glassAppearance,radius:DesktopGlassAppearance.cardRadius)
     }
     private func panel(title:String,keyboard:Bool)->SidebarPanel {
         var mask:NSWindow.StyleMask=[.borderless,.nonactivatingPanel]
         if keyboard {mask.insert(.resizable)}
         let panel=SidebarPanel(contentRect:.zero,styleMask:mask,backing:.buffered,defer:false)
         panel.title=title;panel.acceptsKeyboard=keyboard;panel.isFloatingPanel=true
-        panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=true
+        panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=false
         panel.hidesOnDeactivate=false;panel.isReleasedWhenClosed=false
         panel.level = .floating;panel.acceptsMouseMovedEvents=true
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
@@ -138,16 +177,15 @@ final class SidebarPanel:NSPanel {
         let detail=panel(title:"Codex Pulse 侧边详情",keyboard:true)
         handle.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-handle")
         detail.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-detail")
-        handle.contentView=NSHostingView(rootView:SidebarHandleRoot(model:model,controller:self))
-        detail.contentView=NSHostingView(rootView:SidebarDetailRoot(model:model,controller:self))
+        let handleContent=NSHostingView(rootView:SidebarHandleRoot(model:model,controller:self))
+        let detailContent=NSHostingView(rootView:SidebarDetailRoot(model:model,controller:self))
+        handleContent.sizingOptions=[];detailContent.sizingOptions=[]
+        handle.contentView=handleContent
+        detail.contentView=DesktopGlassView(content:detailContent)
         for surface in [handle,detail] {
             surface.contextMenuProvider={[weak self] in self?.makeContextMenu()}
-            surface.contextMenuBegan={[weak self] in
-                self?.contextMenuTracking=true;self?.hideTimer?.invalidate();self?.hideTimer=nil
-            }
-            surface.contextMenuEnded={[weak self] in
-                self?.contextMenuTracking=false;self?.scheduleHide()
-            }
+            surface.contextMenuBegan={[weak self] in self?.trackMenu(true)}
+            surface.contextMenuEnded={[weak self] in self?.trackMenu(false)}
         }
         handle.primaryEventHandler={[weak self] event in self?.handlePointer(event) ?? false}
         detail.primaryEventHandler={[weak self] event in self?.handleResizePointer(event) ?? false}
@@ -158,11 +196,11 @@ final class SidebarPanel:NSPanel {
         resizeObserver=NotificationCenter.default.addObserver(forName:NSWindow.didEndLiveResizeNotification,object:detail,queue:.main){[weak self] _ in
             MainActor.assumeIsolated {self?.rememberDetailSize()}
         }
+        refreshRail()
         positionPanels();handle.orderFrontRegardless()
-        scheduleHide()
     }
     private func disable() {
-        hideTimer?.invalidate();hideTimer=nil
+        closeHoverRail()
         removeEventMonitors()
         if let keyObserver {NotificationCenter.default.removeObserver(keyObserver)};keyObserver=nil
         if let resizeObserver {NotificationCenter.default.removeObserver(resizeObserver)};resizeObserver=nil
@@ -170,26 +208,44 @@ final class SidebarPanel:NSPanel {
         resizeSession=nil
         handlePanel?.orderOut(nil);detailPanel?.orderOut(nil)
         handlePanel?.contentView=nil;detailPanel?.contentView=nil
-        handlePanel=nil;detailPanel=nil
-        hovering.removeAll();dragOrigin=nil;dragPosition=nil;interaction.reset()
+        hoverDetailPanel?.contentView=nil
+        handlePanel=nil;detailPanel=nil;hoverDetailPanel=nil
+        hovering.removeAll();dragOrigin=nil;dragPosition=nil;overviewOpen=false
         contextMenuTracking=false;pointerAnchor=nil;freeDragOrigin=nil;freeDragging=false
     }
     func positionPanels() {
         guard preferences.sidebarEnabled,pointerAnchor==nil,let screen else{return}
+        updateChrome()
         currentScreenID=Self.screenID(screen)
-        let handle=SidebarGeometry.handle(in:screen.visibleFrame,side:preferences.sidebarSide,
-                                         position:dragPosition ?? preferences.sidebarPosition,tucked:interaction.tucked)
-        handlePanel?.setFrame(handle,display:true)
-        let height=preferences.sidebarDetailHeight.map{CGFloat($0)} ?? preferences.sidebarContent.preferredHeight(quotaCount:model?.snapshot.windows.count ?? 0,taskCount:model?.snapshot.tasks.count ?? 0)
-        let width=CGFloat(preferences.sidebarDetailWidth ?? 376)
+        let visible=screen.visibleFrame
+        let side=preferences.sidebarSide
+        let compact=SidebarGeometry.handle(in:visible,side:side,
+                                        position:dragPosition ?? preferences.sidebarPosition)
+        let handle=railOpen ? SidebarGeometry.hoverRail(in:visible,handle:compact,side:side,count:railSources.count):compact
+        if handlePanel?.frame != handle {handlePanel?.setFrame(handle,display:true)}
+        positionHoverDetail(rail:handle,in:visible)
         guard let detail=detailPanel else{return}
-        detail.contentMinSize=NSSize(width:min(300,max(1,screen.visibleFrame.width-16)),height:min(200,max(1,screen.visibleFrame.height-16)))
-        detail.contentMaxSize=NSSize(width:min(960,max(1,screen.visibleFrame.width-16)),height:min(1200,max(1,screen.visibleFrame.height-16)))
         guard !detail.inLiveResize,!preservingResizeFrame,resizeSession == nil else{return}
-        detail.setFrame(SidebarGeometry.detail(in:screen.visibleFrame,handle:handle,side:preferences.sidebarSide,preferredHeight:height,preferredWidth:width),display:true)
+        let maximum=NSSize(width:min(960,max(1,visible.width-16)),height:min(1200,max(1,visible.height-16)))
+        detail.contentMaxSize=maximum
+        let frame: CGRect
+        if preferences.sidebarLayout == .detail {
+            let height=preferences.sidebarDetailHeight.map{CGFloat($0)} ?? preferences.sidebarContent.preferredHeight(
+                quotaCount:model?.snapshot.windows.count ?? 0,taskCount:model?.snapshot.tasks.count ?? 0,
+                antigravityGroups:preferences.antigravityEnabled ? max(2,model?.snapshot.antigravity?.groups.count ?? 0):0)
+            let width=CGFloat(preferences.sidebarDetailWidth ?? 376)
+            detail.contentMinSize=NSSize(width:min(300,maximum.width),height:min(200,maximum.height))
+            frame=SidebarGeometry.detail(in:visible,handle:handle,side:side,preferredHeight:height,preferredWidth:width)
+        } else {
+            let size=preferences.sidebarLayout.quotaSize(count:preferences.antigravityEnabled ? 3:1)
+            frame=SidebarGeometry.quotaDetail(in:visible,handle:handle,side:side,size:size)
+            detail.contentMinSize=frame.size
+            detail.contentMaxSize=frame.size
+        }
+        if detail.frame != frame {detail.setFrame(frame,display:true)}
     }
     private func rememberDetailSize() {
-        guard let detail=detailPanel,let screen,!preservingResizeFrame else{return}
+        guard preferences.sidebarLayout == .detail,let detail=detailPanel,let screen,!preservingResizeFrame else{return}
         var frame=detail.frame
         frame.origin.x=max(screen.visibleFrame.minX+8,min(frame.minX,screen.visibleFrame.maxX-frame.width-8))
         frame.origin.y=max(screen.visibleFrame.minY+8,min(frame.minY,screen.visibleFrame.maxY-frame.height-8))
@@ -199,13 +255,13 @@ final class SidebarPanel:NSPanel {
         DispatchQueue.main.async {[weak self] in self?.preservingResizeFrame=false}
     }
     func handleResizePointer(_ event:NSEvent)->Bool {
-        guard let detail=detailPanel,let screen else{return false}
+        guard preferences.sidebarLayout == .detail,let detail=detailPanel else{return false}
         switch event.type {
         case .leftMouseDown:
             resizeSession=SidebarResizeSession(frame:detail.frame,point:detail.convertPoint(toScreen:event.locationInWindow))
             return resizeSession != nil
         case .leftMouseDragged:
-            guard let resizeSession else{return false}
+            guard let resizeSession,let screen else{return false}
             let point=eventScreenLocation(event) ?? detail.convertPoint(toScreen:event.locationInWindow)
             detail.setFrame(resizeSession.frame(at:point,in:screen.visibleFrame),display:true)
             return true
@@ -218,72 +274,177 @@ final class SidebarPanel:NSPanel {
         }
     }
 
-    func hover(_ inside:Bool,surface:String) {
+    private var railSources:[SidebarQuotaSource] {SidebarQuotaSource.visible(antigravity:preferences.antigravityEnabled)}
+
+    func hover(_ inside:Bool,surface:SidebarHoverSurface) {
         guard pointerAnchor==nil,resizeSession==nil else{return}
+        guard surface != .preview || railOpen else{return}
         if inside {hovering.insert(surface)} else {hovering.remove(surface)}
-        interaction.hover(!hovering.isEmpty)
-        positionPanels();scheduleHide()
+        if surface == .handle && !inside {pointedSource=nil}
+        refreshRail()
+        schedulePreviewHide()
     }
-    private func scheduleHide() {
-        hideTimer?.invalidate();hideTimer=nil
-        guard preferences.sidebarEnabled,pointerAnchor==nil,!contextMenuTracking,interaction.autoHide,!interaction.pointerInside,!interaction.expanded,dragOrigin==nil else{return}
-        hideTimer=Timer.scheduledTimer(withTimeInterval:1.2,repeats:false){[weak self] _ in
+
+    private func refreshRail() {
+        railTimer?.invalidate();railTimer=nil
+        guard preferences.sidebarEnabled,!contextMenuTracking,pointerAnchor==nil,dragOrigin==nil else{return}
+        let shouldOpen = !preferences.sidebarAutoHide || overviewOpen || hovering.contains(.handle) || hovering.contains(.preview)
+        guard shouldOpen != railOpen else{return}
+        if shouldOpen {
+            railOpen=true
+            positionPanels()
+            return
+        }
+        // A short delay lets the pointer move between the source and its callout.
+        railTimer=Timer.scheduledTimer(withTimeInterval:0.28,repeats:false){[weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else{return}
-                self.interaction.hideIfIdle();self.positionPanels();self.hideTimer=nil
+                self.closeHoverRail()
+                self.positionPanels()
             }
+        }
+    }
+
+    func hoverProvider(_ source:SidebarQuotaSource,inside:Bool) {
+        guard railOpen,!overviewOpen,!contextMenuTracking,pointerAnchor==nil,railSources.contains(source) else{return}
+        if inside {
+            pointedSource=source
+            if hoverSource != source {
+                measuredPreviewHeight=nil
+                hoverSource=source
+                if hoverDetailPanel==nil,let model {
+                    let popup=panel(title:"Codex Pulse 来源详情",keyboard:false)
+                    popup.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-provider")
+                    let hosted=NSHostingView(rootView:SidebarProviderRoot(model:model,controller:self))
+                    hosted.sizingOptions=[]
+                    popup.contentView=hosted
+                    hoverDetailPanel=popup
+                    applyAppearance()
+                }
+                positionPanels()
+            }
+        } else if pointedSource == source {
+            pointedSource=nil
+        }
+        schedulePreviewHide()
+    }
+
+    private func schedulePreviewHide() {
+        previewHideTimer?.invalidate();previewHideTimer=nil
+        guard hoverSource != nil, pointedSource==nil, !hovering.contains(.preview), !contextMenuTracking else{return}
+        previewHideTimer=Timer.scheduledTimer(withTimeInterval:0.24,repeats:false){[weak self] _ in
+            MainActor.assumeIsolated {self?.clearHoverSource()}
+        }
+    }
+
+    private func clearHoverSource() {
+        previewHideTimer?.invalidate();previewHideTimer=nil
+        pointedSource=nil
+        if hoverSource != nil {hoverSource=nil}
+        measuredPreviewHeight=nil
+        hovering.remove(.preview)
+        if hoverDetailPanel?.isVisible == true {hoverDetailPanel?.orderOut(nil)}
+    }
+
+    private func closeHoverRail() {
+        railTimer?.invalidate();railTimer=nil
+        if railOpen {railOpen=false}
+        clearHoverSource()
+    }
+
+    private func positionHoverDetail(rail:CGRect,in screen:CGRect) {
+        guard railOpen,let hoverDetailPanel,let hoverSource,let index=railSources.firstIndex(of:hoverSource) else{return}
+        let anchor=SidebarGeometry.hoverRowCenter(in:rail,index:index,count:railSources.count)
+        let size=SidebarGeometry.hoverPreviewSize(source:hoverSource,showsTasks:preferences.sidebarContent.shows(.tasks),
+                                                 measuredHeight:measuredPreviewHeight)
+        let bounds=SidebarGeometry.hoverPreview(in:screen,rail:rail,side:preferences.sidebarSide,rowCenterY:anchor,
+                                               size:size)
+        guard bounds.width>=200,bounds.height>=110 else {hoverDetailPanel.orderOut(nil);return}
+        let tip=SidebarGeometry.arrowOffset(in:bounds,rowCenterY:anchor)
+        if hoverTipOffset != tip {hoverTipOffset=tip}
+        if hoverDetailPanel.frame != bounds {hoverDetailPanel.setFrame(bounds,display:true)}
+        if !hoverDetailPanel.isVisible {hoverDetailPanel.orderFrontRegardless()}
+    }
+    func updatePreviewHeight(_ height:CGFloat,source:SidebarQuotaSource) {
+        guard height.isFinite,height>0 else{return}
+        let measured=ceil(height)
+        DispatchQueue.main.async {[weak self] in
+            guard let self,self.hoverSource==source,self.measuredPreviewHeight != measured,
+                  let rail=self.handlePanel?.frame,let screen=self.screen else{return}
+            self.measuredPreviewHeight=measured
+            self.positionHoverDetail(rail:rail,in:screen.visibleFrame)
         }
     }
     func toggleDetails() {
         guard preferences.sidebarEnabled else{return}
-        if interaction.expanded {dismiss();return}
-        interaction.toggleDetails();hideTimer?.invalidate();hideTimer=nil
-        positionPanels();detailPanel?.makeKeyAndOrderFront(nil)
-        detailPanel?.makeFirstResponder(nil)
+        if overviewOpen {dismiss();return}
+        clearHoverSource()
+        overviewOpen=true
+        refreshRail()
+        positionPanels();detailPanel?.presentForClick()
         installEventMonitors()
     }
     func dismiss() {
-        guard interaction.expanded else{return}
+        guard overviewOpen else{return}
         if resizeSession != nil {resizeSession=nil;rememberDetailSize()}
-        interaction.dismiss();removeEventMonitors();detailPanel?.orderOut(nil)
-        hovering.remove("detail");interaction.hover(!hovering.isEmpty)
-        scheduleHide()
+        overviewOpen=false;removeEventMonitors();detailPanel?.orderOut(nil)
+        hovering.remove(.detail)
+        refreshRail()
     }
     func handlePointer(_ event:NSEvent)->Bool {
-        guard let handle=handlePanel else{return false}
+        // sendEvent also routes high-frequency mouse movement, scrolling and key
+        // events here. Resolve global coordinates only for an actual gesture.
+        guard event.type == .leftMouseDown ||
+              (pointerAnchor != nil && (event.type == .leftMouseDragged || event.type == .leftMouseUp)),
+              let handle=handlePanel else{return false}
         let point=eventScreenLocation(event) ?? handle.convertPoint(toScreen:event.locationInWindow)
         switch event.type {
         case .leftMouseDown:
-            hideTimer?.invalidate();hideTimer=nil
-            interaction.hover(true);positionPanels()
-            pointerAnchor=point;freeDragOrigin=handle.frame.origin;freeDragging=false
+            railTimer?.invalidate();railTimer=nil
+            previewHideTimer?.invalidate();previewHideTimer=nil
+            pointerAnchor=point
+            freeDragOrigin=handle.frame.origin
+            freeDragging=false
             return true
         case .leftMouseDragged:
-            guard let anchor=pointerAnchor,let origin=freeDragOrigin else{return false}
+            guard let anchor=pointerAnchor else{return false}
             guard freeDragging || hypot(point.x-anchor.x,point.y-anchor.y)>=4 else{return true}
-            if !freeDragging {freeDragging=true;dismiss()}
+            if !freeDragging {
+                freeDragging=true
+                if railOpen,let screen {
+                    closeHoverRail()
+                    let compact=SidebarGeometry.handle(in:screen.visibleFrame,side:preferences.sidebarSide,
+                                                       position:preferences.sidebarPosition)
+                    handle.setContentSize(compact.size)
+                    freeDragOrigin=NSPoint(x:anchor.x-compact.width/2,y:anchor.y-compact.height/2)
+                    updateChrome()
+                }
+                dismiss()
+            }
+            guard let origin=freeDragOrigin else{return false}
             handle.setFrameOrigin(NSPoint(x:origin.x+point.x-anchor.x,y:origin.y+point.y-anchor.y))
             return true
         case .leftMouseUp:
             guard let anchor=pointerAnchor else{return false}
             let moved=freeDragging,click=hypot(point.x-anchor.x,point.y-anchor.y)<4
             pointerAnchor=nil;freeDragOrigin=nil;freeDragging=false
-            hovering.removeAll();interaction.hover(false)
-            if moved {finishDrag(at:point)} else if click {toggleDetails()} else {positionPanels();scheduleHide()}
+            hovering.removeAll()
+            if moved {finishDrag(at:point)} else if click {toggleDetails()}
+            else {closeHoverRail();positionPanels();refreshRail()}
             return true
         default:return false
         }
     }
     func finishDrag(at point:NSPoint) {
         if let target=DesktopDocking.target(at:point,displays:displays) {applyDock(target);return}
-        showFloating(at:point,preset:.custom)
+        showFloating(at:point,preset:.custom,size:.mini)
     }
     func place(_ preset:DesktopPositionPreset,on screenID:String,x:Double=0.5,y:Double=0.5) {
         guard let model else{return}
         if preset == .custom {model.saveDesktopSettings(["positionPreset":preset.rawValue]);return}
         guard let display=displays.first(where:{$0.id==screenID}) ?? displays.first else{return}
         if let side=preset.side {
-            applyDock(DesktopDockTarget(screenID:display.id,side:side,position:preset.position),preset:preset)
+            guard applyDock(DesktopDockTarget(screenID:display.id,side:side,position:preset.position),preset:preset) else{return}
             model.windows.hideSticky()
         } else {showFloating(at:DesktopPlacement.point(x:x,y:y,in:display.frame),preset:preset)}
     }
@@ -296,11 +457,15 @@ final class SidebarPanel:NSPanel {
         let fractions=DesktopPlacement.fractions(point,in:display.frame)
         return ["positionPreset":preset.rawValue,"placementScreenID":display.id,"stickyPositionX":Double(fractions.x),"stickyPositionY":Double(fractions.y)]
     }
-    private func showFloating(at point:NSPoint,preset:DesktopPositionPreset) {
-        guard let model,model.windows.hasWindow(.sticky) || model.statusBar?.openWindow != nil else {positionPanels();scheduleHide();return}
-        model.windows.placeNextSticky(at:point)
+    private func showFloating(at point:NSPoint,preset:DesktopPositionPreset,size:StickySize?=nil) {
+        guard let model,model.windows.hasWindow(.sticky) || model.statusBar?.openWindow != nil else {positionPanels();refreshRail();return}
         var settings=floatingSettings(at:point,preset:preset);settings["sidebarEnabled"]=false
-        model.saveDesktopSettings(settings)
+        if let size {settings["stickySize"]=size.rawValue}
+        guard model.saveDesktopSettings(settings),!model.desktopPreferences.sidebarEnabled else {
+            positionPanels();refreshRail();return
+        }
+        model.windows.placeNextSticky(at:point,whenSize:size == nil ? nil:model.desktopPreferences.stickyContentSize)
+        if !NSApp.isActive {NSApp.activate()}
         if !model.windows.presentExisting(.sticky) {model.statusBar?.openWindow?("sticky")}
     }
     @discardableResult func dockSticky(_ window:NSWindow)->Bool {
@@ -309,17 +474,30 @@ final class SidebarPanel:NSPanel {
             model.saveDesktopSettings(floatingSettings(at:NSPoint(x:window.frame.midX,y:window.frame.midY),preset:.custom))
             return false
         }
-        model.stickyExpansion?.dismiss();applyDock(target);model.windows.hideStickyForDocking(window)
+        guard applyDock(target) else{return false}
+        model.stickyExpansion?.dismiss()
+        model.windows.hideStickyForDocking(window)
         return true
     }
-    private func applyDock(_ target:DesktopDockTarget,preset:DesktopPositionPreset = .custom) {
-        hovering.removeAll();interaction.reset()
-        model?.saveDesktopSettings(["sidebarEnabled":true,"sidebarSide":target.side.rawValue,"sidebarScreenID":target.screenID,"sidebarPosition":target.position,"placementScreenID":target.screenID,"positionPreset":preset.rawValue])
+    @discardableResult private func applyDock(_ target:DesktopDockTarget,preset:DesktopPositionPreset = .custom)->Bool {
+        guard let model else{return false}
+        let followsPrimary=preferences.sidebarFollowPrimary && target.screenID==String(CGMainDisplayID())
+        // Keep the current entry point available if saving the destination fails.
+        guard model.saveDesktopSettings([
+            "sidebarEnabled":true,"sidebarSide":target.side.rawValue,"sidebarScreenID":target.screenID,
+            "sidebarFollowPrimary":followsPrimary,"sidebarPosition":target.position,
+            "placementScreenID":target.screenID,"positionPreset":preset.rawValue
+        ]) else {
+            positionPanels();refreshRail()
+            return false
+        }
+        closeHoverRail()
+        hovering.removeAll();dismiss()
         DispatchQueue.main.async {[weak self] in
             guard let self else{return}
-            self.interaction.setAutoHide(self.preferences.sidebarAutoHide)
-            self.positionPanels();self.scheduleHide()
+            self.refreshRail();self.positionPanels()
         }
+        return true
     }
     func makeContextMenu()->NSMenu {
         let menu=NSMenu();menu.autoenablesItems=false
@@ -329,9 +507,9 @@ final class SidebarPanel:NSPanel {
             result.identifier=NSUserInterfaceItemIdentifier(id)
             return result
         }
-        menu.addItem(item(interaction.expanded ? "收起详情":"展开详情","sidebar.details"){[weak self] in self?.toggleDetails()})
+        menu.addItem(item(overviewOpen ? "收起详情":"展开详情","sidebar.details"){[weak self] in self?.toggleDetails()})
         menu.addItem(.separator())
-        let center=NSMenuItem(title:"环内显示",action:nil,keyEquivalent:"")
+        let center=NSMenuItem(title:"便签环内显示",action:nil,keyEquivalent:"")
         center.identifier=NSUserInterfaceItemIdentifier("sidebar.center")
         let centerMenu=NSMenu()
         for choice in RingCenterContent.allCases {
@@ -340,6 +518,14 @@ final class SidebarPanel:NSPanel {
             })
         }
         center.submenu=centerMenu;menu.addItem(center)
+        let layout=NSMenuItem(title:"单击展开",action:nil,keyEquivalent:"")
+        let layoutMenu=NSMenu()
+        for choice in SidebarLayout.allCases {
+            layoutMenu.addItem(item(choice.title,"sidebar.layout."+choice.rawValue,selected:model.desktopPreferences.sidebarLayout==choice){[weak model] in
+                model?.saveDesktopSettings([SidebarLayout.clickPreferenceKey:choice.rawValue])
+            })
+        }
+        layout.submenu=layoutMenu;menu.addItem(layout)
         let autoHide=model.desktopPreferences.sidebarAutoHide
         menu.addItem(item("自动隐藏","sidebar.autoHide",selected:autoHide){[weak model] in model?.saveDesktopSettings(["sidebarAutoHide":!autoHide])})
         let side=NSMenuItem(title:"停靠位置",action:nil,keyEquivalent:"")
@@ -353,19 +539,20 @@ final class SidebarPanel:NSPanel {
         let displayItem=NSMenuItem(title:"显示器",action:nil,keyEquivalent:"")
         displayItem.identifier=NSUserInterfaceItemIdentifier("sidebar.displays")
         let displayMenu=NSMenu()
+        let followsPrimary=model.desktopPreferences.sidebarFollowPrimary
+        displayMenu.addItem(item("跟随系统主屏幕","sidebar.display.primary",selected:followsPrimary){[weak model] in
+            model?.saveDesktopSettings(["sidebarFollowPrimary":true])
+        })
         for (index,display) in displays.enumerated() {
-            displayMenu.addItem(item("\(index+1). \(display.name)","sidebar.display."+display.id,selected:selectedDisplayID==display.id){[weak self] in self?.selectDisplay(display.id)})
+            displayMenu.addItem(item("\(index+1). \(display.name)","sidebar.display."+display.id,selected:!followsPrimary && selectedDisplayID==display.id){[weak self] in self?.selectDisplay(display.id)})
         }
         displayItem.submenu=displayMenu;menu.addItem(displayItem)
         menu.addItem(.separator())
-        menu.addItem(item("自定义面板宽高…","sidebar.size"){[weak self,weak model] in
-            self?.dismiss();model?.settingsCategory = .desktop;model?.statusBar?.openWindow?("settings")
-        })
-        menu.addItem(item("外观与侧边栏设置…","sidebar.settings"){[weak self,weak model] in
-            self?.dismiss();model?.settingsCategory = .desktop;model?.statusBar?.openWindow?("settings")
+        menu.addItem(item("便签与侧边栏设置…","sidebar.settings"){[weak self,weak model] in
+            self?.dismiss();model?.desktopTab = .sidebar;model?.settingsCategory = .desktop;model?.statusBar?.openWindow?("settings")
         })
         menu.addItem(item("余额与重置券…","sidebar.reset"){[weak self,weak model] in
-            self?.dismiss();model?.route = .quota;model?.statusBar?.openWindow?("dashboard")
+            self?.dismiss();model?.openQuota(.windows,revealReset:true);model?.statusBar?.openWindow?("dashboard")
         })
         menu.addItem(item("打开工作台","sidebar.workbench"){[weak self,weak model] in
             self?.dismiss();model?.statusBar?.openWindow?("dashboard")
@@ -376,7 +563,7 @@ final class SidebarPanel:NSPanel {
     }
     func drag(by translation:CGFloat,ended:Bool) {
         guard let screen,let handle=handlePanel else{return}
-        hideTimer?.invalidate();hideTimer=nil
+        railTimer?.invalidate();railTimer=nil
         if dragOrigin==nil {dragOrigin=handle.frame.midY}
         dragPosition=SidebarGeometry.position(centerY:(dragOrigin ?? handle.frame.midY)-translation,in:screen.visibleFrame)
         positionPanels()
@@ -384,7 +571,7 @@ final class SidebarPanel:NSPanel {
             let position=dragPosition ?? preferences.sidebarPosition
             dragOrigin=nil;dragPosition=nil
             model?.saveDesktopSettings(["sidebarPosition":position,"sidebarScreenID":Self.screenID(screen)])
-            positionPanels();scheduleHide()
+            positionPanels();refreshRail()
         }
     }
     private func installEventMonitors() {
@@ -409,8 +596,10 @@ final class SidebarPanel:NSPanel {
         if let localEvents {NSEvent.removeMonitor(localEvents)};localEvents=nil
     }
     deinit {
-        hideTimer?.invalidate()
+        railTimer?.invalidate()
+        previewHideTimer?.invalidate()
         if let screenObserver {NotificationCenter.default.removeObserver(screenObserver)}
+        if let accessibilityObserver {NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)}
         if let keyObserver {NotificationCenter.default.removeObserver(keyObserver)}
         if let resizeObserver {NotificationCenter.default.removeObserver(resizeObserver)}
         if let globalClick {NSEvent.removeMonitor(globalClick)}
@@ -422,12 +611,46 @@ private struct SidebarHandleRoot:View {
     @ObservedObject var model:PulseModel
     @ObservedObject var controller:SidebarController
     var body:some View {
-        SidebarHandle(snapshot:model.snapshot,tucked:controller.interaction.tucked,expanded:controller.interaction.expanded,
-                      side:model.desktopPreferences.sidebarSide,badge:model.desktopPreferences.sidebarBadge,running:model.running,action:{controller.toggleDetails()})
-            .onHover {controller.hover($0,surface:"handle")}
+        ZStack {
+            if controller.railOpen {
+                SidebarUsageRail(snapshot:model.snapshot,running:model.running,antigravity:model.desktopPreferences.antigravityEnabled,
+                                 selected:controller.hoverSource,open:{controller.toggleDetails()},
+                                 hover:{controller.hoverProvider($0,inside:$1)})
+            } else {
+                SidebarHandle(snapshot:model.snapshot,handleStyle:model.desktopPreferences.sidebarHandleStyle,
+                              handleColor:model.desktopPreferences.sidebarHandleColor,running:model.running,
+                              action:{controller.toggleDetails()})
+            }
+        }
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .modifier(SidebarDockGlass(outline:SidebarRailOutline(side:model.desktopPreferences.sidebarSide,expanded:controller.railOpen)))
+            .onHover {controller.hover($0,surface:.handle)}
             .desktopAppearance(model.desktopPreferences)
-            .preferredColorScheme(model.appearance.preferredScheme)
+            .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
+    }
+}
+
+private struct SidebarProviderRoot:View {
+    @ObservedObject var model:PulseModel
+    @ObservedObject var controller:SidebarController
+    var body:some View {
+        let side=model.desktopPreferences.sidebarSide
+        Group {
+            if let source=controller.hoverSource {
+                SidebarProviderPreview(source:source,snapshot:model.snapshot,running:model.running,
+                                       preferences:model.desktopPreferences,
+                                       contentHeightChanged:{controller.updatePreviewHeight($0,source:source)})
+                    .id(source)
+            }
+        }
+        .padding(side == .right ? .trailing:.leading,SidebarGeometry.calloutDepth)
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .modifier(SidebarDockGlass(outline:SidebarCalloutOutline(side:side,tipOffset:controller.hoverTipOffset), interactive:false))
+        .onHover {controller.hover($0,surface:.preview)}
+        .desktopAppearance(model.desktopPreferences)
+        .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
+        .environment(\.locale,Locale(identifier:"zh_CN"))
     }
 }
 
@@ -435,15 +658,41 @@ private struct SidebarDetailRoot:View {
     @ObservedObject var model:PulseModel
     @ObservedObject var controller:SidebarController
     var body:some View {
-        SidebarDetailContent(snapshot:model.snapshot,running:model.running,style:model.desktopPreferences.sidebarStyle,
-            content:model.desktopPreferences.sidebarContent,
-            openTask:{task in controller.dismiss();model.openTask(task)},
-            openWorkbench:{controller.dismiss();model.statusBar?.openWindow?("dashboard")},
-            openSettings:{controller.dismiss();model.settingsCategory = .desktop;model.statusBar?.openWindow?("settings")},
-            close:{controller.dismiss()})
-            .onHover {controller.hover($0,surface:"detail")}
-            .desktopAppearance(model.desktopPreferences)
-            .preferredColorScheme(model.appearance.preferredScheme)
+        let preferences=model.desktopPreferences
+        Group {
+            if preferences.sidebarLayout == .detail {
+                SidebarDetailContent(snapshot:model.snapshot,running:model.running,style:preferences.sidebarStyle,
+                    content:preferences.sidebarContent,antigravityEnabled:preferences.antigravityEnabled,drawsSurface:false,
+                    openTask:{task in controller.dismiss();model.openTask(task)},
+                    openWorkbench:openQuotaWorkbench,openSettings:openSettings,close:{controller.dismiss()})
+            } else {
+                SidebarQuotaPanel(rows:SidebarQuotaReadout.quick(snapshot:model.snapshot,running:model.running,antigravity:preferences.antigravityEnabled),
+                                  layout:preferences.sidebarLayout,showReset:preferences.sidebarContent.sections.contains(.reset),
+                                  style:preferences.sidebarStyle,
+                                  status:quotaStatus,openWorkbench:openQuotaWorkbench,openSettings:openSettings,close:{controller.dismiss()})
+            }
+        }
+            .onHover {controller.hover($0,surface:.detail)}
+            .desktopAppearance(preferences)
+            .preferredColorScheme(preferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
+    }
+    private var quotaStatus:String? {
+        guard model.running else{return "监控已暂停"}
+        if model.desktopPreferences.antigravityEnabled {
+            if let error=model.snapshot.antigravity?.error {return error}
+            if model.snapshot.antigravity?.isFresh != true {return "等待 Antigravity 额度同步"}
+        }
+        return model.snapshot.stale ? "等待 Codex 额度同步" : nil
+    }
+    private func openWorkbench() {
+        controller.dismiss();model.statusBar?.openWindow?("dashboard")
+    }
+    private func openQuotaWorkbench() {
+        model.openQuota(.windows)
+        openWorkbench()
+    }
+    private func openSettings() {
+        controller.dismiss();model.desktopTab = .sidebar;model.settingsCategory = .desktop;model.statusBar?.openWindow?("settings")
     }
 }

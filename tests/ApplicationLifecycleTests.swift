@@ -14,6 +14,14 @@ import AppKit
   precondition(reopened==2,"Dock click must restore the selected view even with settings visible")
   let menu=delegate.applicationDockMenu(app)!
   precondition(menu.items.contains{$0.action == #selector(NSApplication.hide(_:)) && $0.target === app},"Dock menu must use native application hiding")
+  let cold = InitialWindowGate()
+  precondition(cold.shouldOpen(hasWindow: false, hidden: false))
+  precondition(!cold.shouldOpen(hasWindow: false, hidden: false), "never reshow during later focus changes")
+  let closed = InitialWindowGate()
+  closed.didPresent()
+  precondition(!closed.shouldOpen(hasWindow: false, hidden: false))
+  precondition(!InitialWindowGate().shouldOpen(hasWindow: true, hidden: false))
+  precondition(!InitialWindowGate().shouldOpen(hasWindow: false, hidden: true))
   print("PASS: Dock reopen, native hide action and background lifetime")
  }
 }

@@ -36,6 +36,7 @@ def observe_credit(db, account, credits, at):
 
 def observe_tasks(db, tasks, observations, at):
     """First cumulative counters are baselines, never historical interval consumption."""
+    unsettled = set()
     for task in tasks:
         if not isinstance(task.get('id'), str):
             continue
@@ -50,12 +51,17 @@ def observe_tasks(db, tasks, observations, at):
             continue
         # SQLite-only totals have no trustworthy token event timestamp. Record changes
         # at observation time rather than inventing a historical consumption time.
-        latest = db.execute('SELECT total FROM task_token_observations WHERE task=? ORDER BY at DESC,rowid DESC LIMIT 1',
+        latest = db.execute('SELECT total,at FROM task_token_observations WHERE task=? ORDER BY at DESC,rowid DESC LIMIT 1',
                             (task['id'],)).fetchone()
         if latest is None or latest[0] != task['tokensUsed']:
-            db.execute('INSERT OR IGNORE INTO task_token_observations VALUES(?,?,?)',
-                       (task['id'], at, task['tokensUsed']))
+            row = db.execute('INSERT OR IGNORE INTO task_token_observations VALUES(?,?,?)',
+                             (task['id'], at, task['tokensUsed']))
+            # Clock skew or a conflicting counter at the same instant: recheck
+            # on the next scan until the current value is the latest row.
+            if not row.rowcount or (latest and latest[1] > at):
+                unsettled.add(task['id'])
     db.commit()
+    return unsettled
 
 
 def compact(points, start, end, limit=480):

@@ -3,6 +3,11 @@ import Foundation
 import AppKit
 
 enum PreviewAnimationPolicy {
+    static func responseDuration(effect: String?, period: Double) -> Double {
+        if effect == "heat" || effect == "trail" { return 8 }
+        return min(8, max(0.4, period.isFinite ? period : 2.4))
+    }
+
     static func shouldAnimate(visible:Bool,healthy:Bool,frameCount:Int)->Bool {
         visible && healthy && frameCount > 1
     }
@@ -71,15 +76,35 @@ struct LightingPreviewData: Decodable {
     let style: String?
     let taskCount: Int?
     let frameSeconds: Double?
-    let keys: [String]?
+    private let keyIndexes: [String: Int]
     let frames: [[Int]]?
     let demo: Bool?
     let deviceKey:String?
+    private enum CodingKeys: String, CodingKey {
+        case active, startedAt, mode, style, taskCount, frameSeconds, keys, frames, demo, deviceKey
+    }
+
+    init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        active = try data.decode(Bool.self, forKey: .active)
+        startedAt = try data.decode(Double.self, forKey: .startedAt)
+        mode = try data.decodeIfPresent(String.self, forKey: .mode)
+        style = try data.decodeIfPresent(String.self, forKey: .style)
+        taskCount = try data.decodeIfPresent(Int.self, forKey: .taskCount)
+        frameSeconds = try data.decodeIfPresent(Double.self, forKey: .frameSeconds)
+        frames = try data.decodeIfPresent([[Int]].self, forKey: .frames)
+        demo = try data.decodeIfPresent(Bool.self, forKey: .demo)
+        deviceKey = try data.decodeIfPresent(String.self, forKey: .deviceKey)
+        let keys = try data.decodeIfPresent([String].self, forKey: .keys) ?? []
+        // Preserve firstIndex semantics even for a malformed repeated key.
+        keyIndexes = Dictionary(keys.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    }
     func isCurrent(for key:String?)->Bool {key != nil && deviceKey == key}
     func rgb(_ key:String,at time:Double)->(Double,Double,Double) {
-        guard active,let keys,let index=keys.firstIndex(of:key),let frames,!frames.isEmpty,
+        guard active,time.isFinite,let index=keyIndexes[key],let frames,!frames.isEmpty,
               let duration=frameSeconds,duration>0 else { return (0,0,0) }
         let position=max(0,time-startedAt)/duration
+        guard position.isFinite else { return (0,0,0) }
         let i=Int(position.truncatingRemainder(dividingBy:Double(frames.count)))
         let j=(i+1)%frames.count
         guard index<frames[i].count,index<frames[j].count else { return (0,0,0) }

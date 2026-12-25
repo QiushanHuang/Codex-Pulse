@@ -1,10 +1,28 @@
 """Pure interpretation of service observations. Percentages are quota, not tokens."""
 import math
+import re
 from datetime import date
 
 
 def token_integer(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**63
+
+
+def normalize_quota_account(account):
+    """Only persist the fields displayed in the current-account quota card."""
+    if not isinstance(account, dict):
+        return None
+    email, plan_type = account.get('email'), account.get('planType')
+    masked = None
+    if isinstance(email, str) and 0 < len(email) <= 254:
+        match = re.fullmatch(r"([A-Za-z0-9_+.'-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)", email)
+        if match:
+            name, domain = match.groups()
+            masked = name[0] + '***' + (name[-1] if len(name) > 2 else '') + '@' + domain.lower()
+    plans = {'free': 'Free', 'go': 'Go', 'plus': 'Plus', 'pro': 'Pro', 'prolite': 'Pro Lite',
+             'team': 'Team', 'business': 'Business', 'enterprise': 'Enterprise', 'edu': 'Edu'}
+    plan = plans.get(plan_type.lower().replace('_', '').replace('-', '')) if isinstance(plan_type, str) else None
+    return {'maskedEmail': masked, 'plan': plan} if masked or plan else None
 
 
 def normalize_account_usage(raw):
@@ -174,31 +192,44 @@ def compact_task_events(events):
     return sorted(retained, key=lambda e: e['at'])
 
 
+class TaskSummary:
+    """Fold immutable rollout events once. Expiration always uses the current clock."""
+    def __init__(self, events):
+        result = {'status': 'unknown', 'at': 0, 'turnId': None}
+        terminal = {'task_complete': 'completed', 'turn_aborted': 'interrupted', 'task_failed': 'failed'}
+        lifecycle = {*terminal, 'task_started', 'item_started', 'item_completed', 'token_count'}
+        for event in events:
+            kind = event.get('type')
+            if kind not in lifecycle:
+                continue
+            if kind in terminal:
+                result = {'status': terminal[kind], 'at': event['at'], 'turnId': event.get('turn_id')}
+            elif kind == 'task_started' or result['status'] not in terminal.values():
+                result = {'status': 'active', 'at': event['at'], 'turnId': event.get('turn_id') or result['turnId']}
+            elif event.get('turn_id') and event['turn_id'] != result['turnId']:
+                result = {'status': 'active', 'at': event['at'], 'turnId': event['turn_id']}
+        replies = [e['at'] for e in events if e.get('type') == 'question_reply']
+        if replies:
+            result['lastUserInputAt'] = max(replies)
+        self.base = result
+        self.questions = pending_questions(events)
+        self.contexts = [e for e in events if e.get('type') == 'turn_context']
+
+    def state(self, now):
+        result = self.base.copy()
+        if result['status'] == 'active' and now - result['at'] > 1800:
+            result['status'] = 'unknown'
+        questions = [q for q in self.questions if 0 <= now-q['at'] < 86400]
+        if questions:
+            q = max(questions, key=lambda e: e['at'])
+            result = {**result, 'status': 'waiting_input', 'at': q['at'],
+                      'turnId': q.get('turn_id') or result['turnId'], 'attentionId': q['call_id'],
+                      'attentionSource': 'session', 'isRunning': bool(q.get('async') and result['status'] == 'active')}
+        contexts = [e for e in self.contexts if e.get('turn_id') == result['turnId']]
+        if contexts and contexts[-1].get('approval_reviewer') in ('user', 'auto_review'):
+            result['approvalReviewer'] = contexts[-1]['approval_reviewer']
+        return result
+
+
 def task_state(events, now):
-    result = {'status': 'unknown', 'at': 0, 'turnId': None}
-    terminal = {'task_complete': 'completed', 'turn_aborted': 'interrupted', 'task_failed': 'failed'}
-    for event in events:
-        kind = event.get('type')
-        if kind not in {*terminal, 'task_started', 'item_started', 'item_completed', 'token_count'}:
-            continue
-        if kind in terminal:
-            result = {'status': terminal[kind], 'at': event['at'], 'turnId': event.get('turn_id')}
-        elif kind == 'task_started' or result['status'] not in terminal.values():
-            result = {'status': 'active', 'at': event['at'], 'turnId': event.get('turn_id') or result['turnId']}
-        elif event.get('turn_id') and event['turn_id'] != result['turnId']:
-            result = {'status': 'active', 'at': event['at'], 'turnId': event['turn_id']}
-    if result['status'] == 'active' and now - result['at'] > 1800:
-        result['status'] = 'unknown'
-    replies = [e['at'] for e in events if e.get('type') == 'question_reply']
-    if replies:
-        result['lastUserInputAt'] = max(replies)
-    questions = [q for q in pending_questions(events) if 0 <= now-q['at'] < 86400]
-    if questions:
-        q = max(questions, key=lambda e: e['at'])
-        result = {**result, 'status': 'waiting_input', 'at': q['at'],
-                  'turnId': q.get('turn_id') or result['turnId'], 'attentionId': q['call_id'],
-                  'attentionSource': 'session', 'isRunning': bool(q.get('async') and result['status'] == 'active')}
-    contexts = [e for e in events if e.get('type') == 'turn_context' and e.get('turn_id') == result['turnId']]
-    if contexts and contexts[-1].get('approval_reviewer') in ('user', 'auto_review'):
-        result['approvalReviewer'] = contexts[-1]['approval_reviewer']
-    return result
+    return TaskSummary(events).state(now)

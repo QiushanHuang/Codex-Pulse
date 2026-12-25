@@ -47,3 +47,37 @@ test('same preview recovers after a transient service error without requiring a 
  assert.equal(typeof publisher.invalidate,'function');publisher.invalidate();
  publisher.publish(100.3);assert.equal(output.length,2);assert.equal(output[1].key,'same');
 });
+
+test('absent viewer lease checks track the publication rate and serve the newest plan',()=>{
+ let reads=0,lease=0;const writes=[];
+ const publisher=new runtime.PreviewPublisher({
+  viewerAt:()=>{reads++;return lease;},encode:p=>p,write:p=>writes.push(p)
+ });
+ for(let i=0;i<100;i++){
+  publisher.update({id:i},100+i*.01);
+  publisher.publish(100+i*.01);
+ }
+ assert.equal(writes.length,0);
+ assert.equal(reads,4);
+ lease=101;
+ publisher.publish(101);
+ assert.deepEqual(writes,[{id:99}]);
+ // A wall-clock correction must not block a fresh viewer for the entire jump.
+ lease=95;publisher.update({id:100},95);publisher.publish(95);
+ assert.deepEqual(writes.at(-1),{id:100});
+});
+
+test('input diagnostics coalesce unchanged reports but publish mode changes and keep a heartbeat',async()=>{
+ const {shouldReportInput}=await import('../scripts/runtime-efficiency.mjs');
+ const report=(at,receivedCount=0,enabled=true,reactiveMode=true)=>({at,enabled,reactiveMode,receivedCount});
+ const first=report(100);
+ assert.ok(shouldReportInput(null,first));
+ assert.equal(shouldReportInput(first,report(101)),false);
+ assert.equal(shouldReportInput(first,report(109.9)),false);
+ assert.ok(shouldReportInput(first,report(110)));
+ assert.equal(shouldReportInput(first,report(100.25,1)),false);
+ assert.ok(shouldReportInput(first,report(101,5)));
+ assert.ok(shouldReportInput(first,report(100.25,0,false)));
+ assert.ok(shouldReportInput(first,report(100.25,0,true,false)));
+ assert.ok(shouldReportInput(first,report(90)));
+});

@@ -12,6 +12,26 @@ def record(kind, payload, second=0):
 
 
 class RecordedQuestionTests(unittest.TestCase):
+    def test_cached_rollout_rechecks_activity_question_and_clock_boundaries(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            (root/'sessions').mkdir()
+            p = root/'sessions/test.jsonl'
+            p.write_text(record('event_msg', {'type':'task_started','turn_id':'turn'})+
+                         record('response_item', {'type':'function_call','name':'request_user_input_async','call_id':'q'}, 1))
+            with sqlite3.connect(root/'state_5.sqlite') as db:
+                db.execute('CREATE TABLE threads (id,name,title,rollout_path,updated_at,archived)')
+                db.execute('INSERT INTO threads VALUES(?,?,?,?,?,?)',('task',None,'Test',str(p),0,0))
+            reader = LocalTasks(root)
+            at = event_tail(p)[0]['at']
+            for delta, status, running in [
+                    (0,'active',None), (1,'waiting_input',True), (1800,'waiting_input',True),
+                    (1801,'waiting_input',False), (86401,'unknown',None), (100,'waiting_input',True)]:
+                with patch('codex_pulse.codex.time.time',return_value=at+delta):
+                    task = reader.read()[0]
+                    self.assertEqual((task['status'], task.get('isRunning')), (status, running))
+
     def test_async_request_survives_tool_return_and_turn_end_but_user_reply_clears_it(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'session.jsonl'

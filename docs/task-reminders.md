@@ -18,7 +18,7 @@ coalesced to at most one task scan per second, with a 15-second fallback health
 check. Changed sessions read appended lifecycle metadata rather than repeatedly
 parsing the entire tail. Other platforms keep a five-second fallback task check.
 
-Open **Settings → General → Task reminders → Notification delivery**. Choose
+Open **Settings → Reminders & Notifications → Task reminders → Notification delivery**. Choose
 **Pulse cards**, **macOS notifications**, **Both**, or **Off**. Selecting one channel
 avoids duplicate popups; existing preferences are preserved. Sound has its own
 control, and Off also silences reminder sounds. Pulse offers 14 local macOS sounds plus Silent for each event: completion, question, approval, failure, interruption and confirmed quota reset. Defaults use distinct sounds; selections persist across restarts. Expand **各类提示音** to choose or preview each sound independently of the master switch. Sound plays independently of system-banner presentation. Notification content is
@@ -79,7 +79,7 @@ account interface described in the [app-server documentation](https://learn.chat
 macOS 用文件变化唤醒任务监控和界面，流式写入最多每秒扫描一次，另有每 15 秒的健康检查。
 会话变化只读新增生命周期记录，不反复解析整个文件尾部。无需常驻网页或浏览器引擎。
 
-在 **设置 → 通用 → 任务提醒 → 通知方式** 选择 **Pulse 卡片**、**macOS 通知**、
+在 **设置 → 提醒与通知 → 任务提醒 → 通知方式** 选择 **Pulse 卡片**、**macOS 通知**、
 **同时显示** 或 **关闭**。选择单一方式可避免重复弹窗；已有设置会保留。
 提示音单独控制，选择「关闭」时提醒也不会响。
 开启「提醒提示音」后，Pulse 在新事件到来时直接播放短音，连续事件会合并；

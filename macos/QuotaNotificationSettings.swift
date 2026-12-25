@@ -87,7 +87,8 @@ struct QuotaNotificationSettings:View {
     @State private var deliveryStatus=""
     @State private var busy=false
     @State private var testChild:Process?
-    private let statusTimer=Timer.publish(every:5,on:.main,in:.common).autoconnect()
+    @State private var visible = false
+    @State private var lastStatus: PulseFileStamp?
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
@@ -139,14 +140,25 @@ struct QuotaNotificationSettings:View {
                 Button("保存设置") {save()}.buttonStyle(.borderedProminent)
                 Button("保存并发送测试") {if save(testing:true) {test()}}
                 if busy {ProgressView().controlSize(.small)}
-            }.disabled(busy)
+            }.disabled(busy || model.isPreview)
             if let notice {Text(notice).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
             if !deliveryStatus.isEmpty {Text(deliveryStatus).font(.caption).foregroundStyle(.secondary)}
         }.textFieldStyle(.roundedBorder)
-        .onAppear {preferences=model.quotaNotificationPreferences;refreshStatus()}
-        .onReceive(statusTimer) {_ in refreshStatus()}
+        .onAppear { preferences = model.quotaNotificationPreferences }
+        .background(PreviewVisibility { visible = $0 })
+        .task(id: visible && (model.quotaNotificationPreferences.enabled || busy)) {
+            guard visible else { return }
+            refreshStatus()
+            guard model.quotaNotificationPreferences.enabled || busy else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5), tolerance: .milliseconds(500)) } catch { return }
+                refreshStatus()
+            }
+        }
+        .onChange(of: visible) { _, shown in if shown { refreshStatus() } }
     }
     @discardableResult private func save(testing:Bool=false)->Bool {
+        guard !model.isPreview else { return false }
         do {
             // Disabling must remain possible when credentials are inaccessible.
             if preferences.enabled || testing || !pushURL.isEmpty || !password.isEmpty {
@@ -167,8 +179,12 @@ struct QuotaNotificationSettings:View {
     }
     private func refreshStatus() {
         let file=PulsePaths.data.appendingPathComponent("remote-notification-status.json")
+        let stamp = PulseFileStamp(file)
+        guard stamp != lastStatus else { return }
+        guard stamp != nil else { lastStatus = nil; deliveryStatus = ""; return }
         guard let data=try? Data(contentsOf:file),let value=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
               let message=value["message"] as? String else{return}
+        lastStatus = stamp
         let at=value["at"] as? Double ?? 0
         deliveryStatus="最近发送（\(Date(timeIntervalSince1970:at).formatted(date:.abbreviated,time:.shortened))）：\(message)"
     }

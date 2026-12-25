@@ -26,11 +26,13 @@ final class AmbientInput:ObservableObject {
     private var connection:NWConnection?
     private var requested=false
     @Published private(set) var capturedCount=0
+    private var receivedCount=0
     private var deliveredCount=0
     private var lastPublish=Date.distantPast
     private var lastAttempt=Date.distantPast
     private func publish(force:Bool=false){
         let now=Date();guard force || now.timeIntervalSince(lastPublish)>=1 else{return};lastPublish=now
+        if capturedCount != receivedCount { capturedCount=receivedCount }
         tapActive=tap.map{CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap:$0)} ?? false
         checkedAt=now
         assessment=InputMonitorState.assess(requested:requested,preflight:preflight,tapActive:tapActive,continuity:continuity)
@@ -57,14 +59,16 @@ final class AmbientInput:ObservableObject {
             Task{@MainActor in if !preview && error == nil {self.deliveredCount+=1;self.publish()}}
         }))
     }
-    func receive(_ code:Int){guard requested,let id=hid[code] else{return};capturedCount+=1;send(String(id),preview:false);publish()}
-    func recheck(){lastAttempt = .distantPast;stop();configure(requested)}
+    func receive(_ code:Int){guard requested,let id=hid[code] else{return};receivedCount+=1;send(String(id),preview:false);publish()}
+    func recheck(){lastAttempt = .distantPast;lastPublish = .distantPast;stop();configure(requested)}
     func openPrivacySettings(){if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"){NSWorkspace.shared.open(url)}}
-    func requestPermission(){_ = CGRequestListenEventAccess();lastAttempt = .distantPast;configure(requested)}
+    func requestPermission(){_ = CGRequestListenEventAccess();lastAttempt = .distantPast;lastPublish = .distantPast;configure(requested)}
     func configure(_ enabled:Bool){
+        let changed = requested != enabled
+        if !enabled && !changed && tap == nil && Date().timeIntervalSince(lastPublish) < 60 { return }
         requested=enabled
         preflight=CGPreflightListenEventAccess()
-        guard enabled else {stop();publish();return}
+        guard enabled else {stop();publish(force:changed);return}
         if let tap, !CFMachPortIsValid(tap) {stop()}
         if let tap {CGEvent.tapEnable(tap:tap,enable:true);status=InputMonitorState.status(requested:true,preflight:preflight,tapActive:CGEvent.tapIsEnabled(tap:tap));publish();return}
         guard Date().timeIntervalSince(lastAttempt)>=5 else{return};lastAttempt=Date()
@@ -96,22 +100,19 @@ struct AmbientKeyboardView:View {
     private var healthy:Bool {enabled && store.healthy && store.plan?.isCurrent(for:expectedDeviceKey)==true}
     var body:some View {
         TimelineView(.animation(minimumInterval:1/15,paused:!PreviewAnimationPolicy.shouldAnimate(visible:visible,healthy:healthy,frameCount:store.plan?.frames?.count ?? 0))) { context in
-            GeometryReader { geometry in
-                let scale=geometry.size.width/24.8
-                ZStack(alignment:.topLeading) {
-                    ForEach(AmbientCatalog.shared.keys) { key in
-                        let rgb=healthy ? store.plan?.rgb(key.id,at:context.date.timeIntervalSince1970) ?? (0,0,0):(0,0,0)
-                        Button { AmbientInput.shared.send(key.id,deviceKey:expectedDeviceKey) } label: {
-                            Text(key.label).font(.system(size:key.label.count>3 ? 7:9)).foregroundStyle(0.2126*rgb.0+0.7152*rgb.1+0.0722*rgb.2>0.55 ? Color.black:Color.white)
-                                .frame(width:max(1,(key.w-0.09)*scale),height:max(1,(key.h-0.1)*scale))
-                                .background(Color(red:rgb.0,green:rgb.1,blue:rgb.2),in:RoundedRectangle(cornerRadius:3))
-                                .overlay(RoundedRectangle(cornerRadius:3).stroke(.gray.opacity(key.protected ? 0.3:0.7),lineWidth:0.6))
-                        }.buttonStyle(.plain).disabled(key.protected || !enabled || !healthy)
-                            .accessibilityLabel(key.label+(key.protected ? " 功能区":" 交互测试"))
-                            .offset(x:(key.x+1.7)*scale,y:key.y*scale)
-                    }
+            let plan = healthy ? store.plan : nil
+            let time = context.date.timeIntervalSince1970
+            AmbientKeysCanvas { keyID in plan?.rgb(keyID, at: time) ?? (0, 0, 0) }
+        }
+        .aspectRatio(24.8 / 6.5, contentMode: .fit)
+        .frame(width: previewWidth, height: previewWidth.map { $0 * 6.5 / 24.8 })
+        .overlay {
+            if healthy {
+                AmbientKeyTargets(actionName: "交互测试") { keyID in
+                    guard healthy else { return }
+                    AmbientInput.shared.send(keyID, deviceKey: expectedDeviceKey)
                 }
-            }.aspectRatio(24.8/6.5,contentMode:.fit).frame(width:previewWidth,height:previewWidth.map{$0*6.5/24.8})
+            }
         }.background(PreviewVisibility {visible=$0;if $0 && enabled {store.start()} else {store.stop()}}).onDisappear{visible=false;store.stop()}.onChange(of:enabled){_,value in if value && visible {store.start()} else {store.stop()}}
         Text(healthy ? "显示实际发送帧；交互预设可点击键帽测试。":"键盘未连接或预览不可用。")
             .font(.caption).foregroundStyle(.secondary)
@@ -125,8 +126,7 @@ struct AmbientSettingsView:View {
     private let catalog=AmbientCatalog.shared
     private var preset:AmbientPreset? {catalog.presets.first{$0.id==model.preferences.ambientPreset}}
     private func pick(_ id:String){guard let p=catalog.presets.first(where:{$0.id==id}) else{return}
-        model.setPreference(\.ambientPreset,p.id);model.setPreference(\.ambientPalette,p.palette)
-        model.setPreference(\.ambientProfile,p.profile);model.setPreference(\.ambientPeriod,p.period);model.setPreference(\.ambientZones,[:])
+        model.selectPreset(p)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:12){
@@ -141,19 +141,19 @@ struct AmbientSettingsView:View {
             }
             VStack(alignment:.leading,spacing:12) {
                 Picker("色板",selection:Binding(get:{model.preferences.ambientPalette},set:{model.setPreference(\.ambientPalette,$0)})){ForEach(catalog.palettes.keys.sorted(),id:\.self){id in Text(catalog.palettes[id]!.name).tag(id)}}
-                Picker("亮度布局",selection:Binding(get:{model.preferences.ambientProfile},set:{model.setPreference(\.ambientProfile,$0);model.setPreference(\.ambientZones,[:])})){ForEach(catalog.profiles.keys.sorted(),id:\.self){id in Text(catalog.profiles[id]!.name).tag(id)}}
+                Picker("亮度布局",selection:Binding(get:{model.preferences.ambientProfile},set:{ profile in model.updateLightPreferences { $0.ambientProfile=profile; $0.ambientZones=[:] } })){ForEach(catalog.profiles.keys.sorted(),id:\.self){id in Text(catalog.profiles[id]!.name).tag(id)}}
             }
             if preset?.category == "loop" || preset?.category == "reactive" {
-                HStack {
-                    Text("循环 / 响应时长")
-                    if ["heat","trail"].contains(preset?.effect ?? "") {
-                        PulseInfo(title:"响应时长",message:"热图与足迹在 8 秒内衰减，时长滑块不影响这两项。")
+                if ["heat", "trail"].contains(preset?.effect ?? "") {
+                    LabeledContent("响应时长", value: "固定 8 秒").foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text(preset?.category == "loop" ? "循环周期" : "响应时长")
+                        Slider(value:Binding(get:{model.preferences.ambientPeriod},set:{model.setPreference(\.ambientPeriod,$0)}),
+                               in:1...(preset?.category == "reactive" ? 8:24),step:0.2)
+                            .accessibilityLabel("循环或响应时长")
+                        Text("\(model.preferences.ambientPeriod,specifier:"%.1f") 秒").monospacedDigit()
                     }
-                    Slider(value:Binding(get:{model.preferences.ambientPeriod},set:{model.setPreference(\.ambientPeriod,$0)}),in:1...(preset?.category == "reactive" ? 8:24),step:0.2) {
-                        Text("循环或响应时长")
-                    }.labelsHidden()
-                        .accessibilityLabel("循环或响应时长")
-                    Text("\(model.preferences.ambientPeriod,specifier:"%.1f") 秒").monospacedDigit()
                 }
             }
             DisclosureGroup("八个分区亮度"){
@@ -168,13 +168,74 @@ struct AmbientSettingsView:View {
                     }
                 }
             }
-            if !compactControls { AmbientKeyboardView(enabled:model.preferences.ambientEnabled && model.lightingActive,expectedDeviceKey:model.selectedDeviceKey) }
+            if !compactControls {
+                AmbientLowLightSettings(model:model)
+                AmbientKeyboardView(enabled:(model.preferences.ambientEnabled || model.preferences.lowLight.enabled) && model.lightingActive,
+                                    expectedDeviceKey:model.selectedDeviceKey)
+            }
             if preset?.category == "reactive" {
                 HStack {
                     Toggle("响应普通键盘输入",isOn:Binding(get:{model.preferences.ambientInputEnabled},set:{model.setPreference(\.ambientInputEnabled,$0)}))
                     PulseInfo(title:"按键响应",message:"按键事件仅在内存中短暂保留，不记录文字。实体 G1–G5 独立按下事件暂不支持；主键输入可驱动 G 区，点击 G 键帽可测试反向联动。Secure Input 下系统可能暂停输入通知。")
                 }
                 InputAuthorizationView()
+            }
+        }
+    }
+}
+
+struct AmbientLowLightSettings:View {
+    @ObservedObject var model:PulseModel
+
+    private func setting<Value>(_ field:WritableKeyPath<LowLightPreferences,Value>)->Binding<Value> {
+        Binding(get:{model.preferences.lowLight[keyPath:field]},set:{value in
+            var next=model.preferences.lowLight
+            next[keyPath:field]=value
+            model.setPreference(\.lowLight,next)
+        })
+    }
+    private func color(_ field:WritableKeyPath<LowLightPreferences,String>)->Binding<Color> {
+        let binding=setting(field)
+        return Binding(get:{RingPalette.color(binding.wrappedValue,fallback:.white)},
+                       set:{binding.wrappedValue=RingPalette.hex($0)})
+    }
+    private func selected(_ zone:String)->Binding<Bool> {
+        let binding=setting(\.zones)
+        return Binding(get:{binding.wrappedValue.contains(zone)},set:{enabled in
+            let other=binding.wrappedValue.filter{$0 != zone}
+            binding.wrappedValue=enabled ? other+[zone]:other
+        })
+    }
+
+    var body:some View {
+        let prefs=model.preferences.lowLight
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:8) {
+                Toggle("低亮底光",isOn:setting(\.enabled)).toggleStyle(.switch)
+                PulseInfo(title:"低亮底光",message:"在可配置键区提供照明。交互响应在上层显示，F1–F10、数字小键盘和 Logo 继续显示各自的状态。")
+            }
+            if prefs.enabled {
+                Picker("底光区域",selection:setting(\.scope)) {
+                    ForEach(LowLightPreferences.Scope.allCases) {Text($0.title).tag($0)}
+                }.pickerStyle(.segmented)
+                if prefs.scope == .selected {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:130),alignment:.leading)],alignment:.leading,spacing:7) {
+                        ForEach(AmbientCatalog.shared.zones) {zone in
+                            Toggle(zone.name,isOn:selected(zone.id))
+                        }
+                    }
+                }
+                Picker("底光样式",selection:setting(\.pattern)) {
+                    ForEach(LowLightPreferences.Pattern.allCases) {Text($0.title).tag($0)}
+                }.pickerStyle(.segmented)
+                HStack(spacing:18) {
+                    ColorPicker(prefs.pattern == .solid ? "颜色":"起始色",selection:color(\.color),supportsOpacity:false)
+                    if prefs.pattern != .solid {ColorPicker("结束色",selection:color(\.endColor),supportsOpacity:false)}
+                }
+                HStack {
+                    Slider(value:setting(\.brightness),in:0...1,step:0.01) {Text("底光亮度")}
+                    Text("\(prefs.brightness*100,specifier:"%.0f")%").monospacedDigit().frame(width:42,alignment:.trailing)
+                }
             }
         }
     }

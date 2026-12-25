@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 
-from .core import task_state, compact_task_events
+from .core import TaskSummary, compact_task_events
 from .attention import QUESTION
 
 
@@ -287,8 +287,8 @@ class LocalTasks:
                 stat = p.stat()
                 self.watched_paths.add(p)
                 key = (str(p), stat.st_mtime_ns, stat.st_size, stat.st_ino)
-                if self.cache.get(tid, (None,))[0] != key:
-                    old_key, old_events = self.cache.get(tid, (None, []))
+                old_key, old_events, summary = self.cache.get(tid, (None, [], None))
+                if old_key != key:
                     append = old_key and old_key[0] == key[0] and old_key[3] == key[3] and old_key[2] < key[2]
                     # Startup can encounter a question older than the original 512 KiB tail.
                     # Pay this bounded scan once; streaming updates still read only appended bytes.
@@ -298,9 +298,11 @@ class LocalTasks:
                                                    for e in events if 'tokensUsed' in e)
                     self.offsets[tid] = offset
                     combined = (old_events if append else []) + events
-                    self.cache[tid] = (key, compact_task_events(combined))
+                    compact = compact_task_events(combined)
+                    summary = TaskSummary(compact)
+                    self.cache[tid] = (key, compact, summary)
                 now = time.time()
-                state = task_state(self.cache[tid][1], now)
+                state = summary.state(now)
                 if 'approvalReviewer' not in state:
                     reviewer = self.indexed_reviewer(tid, p, stat, state.get('turnId'), now)
                     if reviewer:
@@ -313,7 +315,8 @@ class LocalTasks:
             except (OSError, ValueError):
                 state = {'status': 'unknown', 'at': updated, 'turnId': None}
             tasks.append({'id': tid, 'title': title or '未命名任务', **state, **usage})
-        self.cache = {k: v for k, v in self.cache.items() if k in {t['id'] for t in tasks}}
+        visible = {t['id'] for t in tasks}
+        self.cache = {k: v for k, v in self.cache.items() if k in visible}
         self.offsets = {k: v for k, v in self.offsets.items() if k in self.cache}
         self.reviewers = {k: v for k, v in self.reviewers.items() if k in self.cache}
         return sorted(tasks, key=lambda t: (t['status'] != 'active', -t['at']))

@@ -7,7 +7,7 @@ enum PulseWindowMode:String {case dashboard,sticky}
     private weak var dashboard:NSWindow?
     private weak var sticky:NSWindow?
     private(set) var selected:PulseWindowMode?
-    private var stickyPlacement:NSPoint?
+    private var stickyPlacement:(center:NSPoint,contentSize:NSSize?)?
     private var presenting=false
     private var waitingForWindow=false
     private var pendingCreations:Set<PulseWindowMode>=[]
@@ -20,7 +20,9 @@ enum PulseWindowMode:String {case dashboard,sticky}
     }
     private func window(_ mode:PulseWindowMode)->NSWindow? {mode == .dashboard ? dashboard:sticky}
     func hasWindow(_ mode:PulseWindowMode)->Bool {window(mode) != nil}
-    func placeNextSticky(at center:NSPoint) {stickyPlacement=center}
+    func placeNextSticky(at center:NSPoint,whenSize contentSize:NSSize?=nil) {
+        stickyPlacement=(center,contentSize)
+    }
     @discardableResult func presentExisting(_ mode:PulseWindowMode)->Bool {
         guard window(mode) != nil else{return false}
         present(mode){_ in};return true
@@ -78,14 +80,21 @@ enum PulseWindowMode:String {case dashboard,sticky}
         waitingForWindow=false;presenting=true
         if let other=opposite(mode){hide(other)}
         show(window);presenting=false
-        if mode == .sticky,let center=stickyPlacement {
-            stickyPlacement=nil;positionSticky(window,center:center)
-            DispatchQueue.main.async {[weak self,weak window] in
-                guard let self,let window,self.selected == .sticky else{return}
-                self.positionSticky(window,center:center)
-            }
-        }
+        if mode == .sticky {placeStickyIfReady(window)}
         initialFocus.remove(mode);clearInitialFocus(mode,window:window)
+    }
+    func placeStickyIfReady(_ window:NSWindow) {
+        guard sticky === window,selected == .sticky,let placement=stickyPlacement else{return}
+        if let expected=placement.contentSize {
+            let actual=window.contentRect(forFrameRect:window.frame).size
+            guard abs(actual.width-expected.width)<1,abs(actual.height-expected.height)<1 else{return}
+        }
+        stickyPlacement=nil
+        positionSticky(window,center:placement.center)
+        DispatchQueue.main.async {[weak self,weak window] in
+            guard let self,let window,self.sticky === window,self.selected == .sticky,self.stickyPlacement==nil else{return}
+            self.positionSticky(window,center:placement.center)
+        }
     }
     func becameKey(_ mode:PulseWindowMode,window:NSWindow) {
         guard !presenting,self.window(mode) === window else{return}
@@ -123,9 +132,23 @@ struct WindowModeRegistration:NSViewRepresentable {
             guard observed !== window else{return}
             detach();guard let window else{return};observed=window
             coordinator?.register(mode,window:window)
-            token=NotificationCenter.default.addObserver(forName:NSWindow.didBecomeKeyNotification,object:window,queue:.main){[weak self,weak window] _ in
-                MainActor.assumeIsolated {guard let self,let window else{return};self.coordinator?.becameKey(self.mode,window:window)}
+            DispatchQueue.main.async {[weak self,weak window] in
+                guard let self,let window,self.observed === window else{return}
+                self.configureTitleBar(window)
             }
+            token=NotificationCenter.default.addObserver(forName:NSWindow.didBecomeKeyNotification,object:window,queue:.main){[weak self,weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self,let window else{return}
+                    self.configureTitleBar(window)
+                    self.coordinator?.becameKey(self.mode,window:window)
+                }
+            }
+        }
+        private func configureTitleBar(_ window:NSWindow) {
+            guard mode == .dashboard else{return}
+            // Keep the workbench columns below the AppKit title bar.
+            window.titlebarAppearsTransparent=false
+            window.styleMask.remove(.fullSizeContentView)
         }
         func detach(){if let token{NotificationCenter.default.removeObserver(token)};token=nil;if let observed{coordinator?.unregister(mode,window:observed)};observed=nil}
         deinit{if let token{NotificationCenter.default.removeObserver(token)}}

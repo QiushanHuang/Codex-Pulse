@@ -3,7 +3,17 @@ import AppKit
 @main
 struct MenuBarTests {
     static func main() throws {
-        precondition(MenuBarPreferences().style == .waveform)
+        precondition(MenuBarPreferences().style == .waveform && MenuBarPreferences().text == .none)
+        let empty = MenuBarQuota(remaining: 0, stale: false)
+        let unavailable = MenuBarQuota(remaining: 88, stale: true)
+        precondition(MenuBarText.combined.label(quota: empty, active: 2, attention: 1) == "0%  ▶ 2  ! 1")
+        precondition(MenuBarText.combined.label(quota: unavailable, active: nil, attention: nil) == "—  ▶ —")
+        precondition(MenuBarText.remaining.label(quota: unavailable, active: 2, attention: 1) == "—")
+        precondition(MenuBarText.activity.label(quota: empty, active: 0, attention: 0) == "▶ 0")
+        for mode in MenuBarText.allCases {
+            let item = MenuBarPreferences(["style":"battery", "text":mode.rawValue])
+            precondition(item.text == mode && MenuBarPreferences(item.dictionary) == item)
+        }
         precondition(MenuBarIconStyle.allCases.map(\.rawValue) == ["waveform", "waveformQuota"],
                      "The quota option must be waveform with a lower arc, not a battery")
         precondition(MenuBarPreferences(["style": "battery"]).style.rawValue == "waveformQuota",

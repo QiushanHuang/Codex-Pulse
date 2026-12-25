@@ -24,6 +24,13 @@ import SwiftUI
         precondition(identified.isCurrent(for:"ghub:A"))
         precondition(!identified.isCurrent(for:"ghub:B"))
         precondition(!identified.isCurrent(for:nil))
+        let repeated = try JSONDecoder().decode(LightingPreviewData.self, from: Data(#"{"active":true,"startedAt":10,"keys":["A","A","B"],"frames":[[16711680,255]],"frameSeconds":0.1}"#.utf8))
+        precondition(repeated.rgb("A", at: 11).0 == 1 && repeated.rgb("B", at: 11).0 == 0)
+        precondition(repeated.rgb("A", at: .infinity).0 == 0)
+        precondition(PreviewAnimationPolicy.responseDuration(effect: "heat", period: 1) == 8)
+        precondition(PreviewAnimationPolicy.responseDuration(effect: "trail", period: 2.4) == 8)
+        precondition(PreviewAnimationPolicy.responseDuration(effect: "splash", period: 2.4) == 2.4)
+        precondition(PreviewAnimationPolicy.responseDuration(effect: "echo", period: 12) == 8)
         print("PASS: shared-frame decoding, interpolation, clock wrap, missing/off states and style labels")
     }
 }

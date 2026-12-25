@@ -12,6 +12,41 @@ from codex_pulse.file_wake import FileWake
 
 
 class FileWakeTests(unittest.TestCase):
+    def test_only_changed_descriptor_targets_are_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            paths = {root/f'task-{i}.log' for i in range(30)}
+            for path in paths:
+                path.touch()
+            signal = threading.Event()
+            watcher = FileWake(signal)
+            self.addCleanup(watcher.close)
+            if not watcher.queue:
+                self.skipTest('macOS filesystem events required')
+            watcher.set_paths(paths | {root/'request.json', root/'attention.json'})
+            selected = root/'task-0.log'
+            with patch.object(watcher, 'signature', wraps=watcher.signature) as signature:
+                selected.write_text('changed')
+                self.assertTrue(signal.wait(2))
+                with watcher.lock:
+                    self.assertEqual({call.args[0] for call in signature.call_args_list}, {selected})
+
+    def test_deleted_missing_and_recreated_targets_are_rearmed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            first, second = root/'config.json', root/'request.json'
+            first.touch()
+            signal = threading.Event()
+            watcher = FileWake(signal)
+            self.addCleanup(watcher.close)
+            if not watcher.queue:
+                self.skipTest('macOS filesystem events required')
+            for action in (first.unlink, second.touch, first.touch):
+                watcher.set_paths({first, second})
+                signal.clear()
+                action()
+                self.assertTrue(signal.wait(2))
+
     def test_complete_last_json_record_without_newline_is_still_readable(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'session.jsonl'

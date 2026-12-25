@@ -35,7 +35,7 @@ struct PulseSnapshot: Codable {
     }
     var mainWindows: [QuotaWindow] { windows.filter { $0.bucket == "codex" } }
     var primary: QuotaWindow? { mainWindows.min { $0.remaining < $1.remaining } }
-    var stale: Bool { Date().timeIntervalSince1970 - quotaAt > 180 || Date().timeIntervalSince1970 - generatedAt > 30 || quotaError != nil }
+    var stale: Bool { quotaAt <= 0 || Date().timeIntervalSince1970 - generatedAt > 30 || quotaError != nil }
     var activeCount: Int { tasks.filter { $0.status == "active" || $0.isRunning == true }.count }
     var completedToday: Int { tasks.filter { $0.status == "completed" && Calendar.current.isDateInToday(Date(timeIntervalSince1970: $0.at)) }.count }
 }

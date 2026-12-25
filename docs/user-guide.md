@@ -6,16 +6,43 @@
 
 ## Everyday use
 
-Launch Codex Pulse after signing in to Codex. **总览** (Overview) summarizes the current
-quota, running tasks and items needing attention. **任务** (Tasks) searches and filters
-the latest 30 local unarchived sessions, with a detail pane and a link back to Codex.
-**额度与趋势** (Quota & Trends) shows the actual account windows and recent history.
-At least five minutes of continuous observations are needed for a consumption estimate.
+Launch Codex Pulse after signing in to Codex. In **总览** (Overview), select **需要关注**
+or **运行中** to open the matching sessions. Select a session to inspect it in **任务** (Tasks).
+Use **⌘F** to search the latest 30 local unarchived sessions by name or ID. Switch to
+**用量对比** to compare cumulative Token counts. Press **Esc** to clear the query while
+keeping the status filter. Press **⌘O**, double-click a task, or use the arrow on its
+Overview row to open it in Codex. An asynchronous question can count as both active
+and needing attention. **⌘1–6** go to the six workbench pages in order. **⌃⌘S**
+toggles text labels in the navigation column.
+
+In **额度与用量** (Quota & Usage), select a quota window to inspect its trend and
+reset time. Consumption estimates require at least five minutes of continuous observations.
+**账号 Token** shows daily and weekly service totals. **时段分析** lets you select a
+time range for locally recorded Credit, quota and task Token history.
 
 The menu-bar waveform offers Open, Sticky Mode, Settings and Quit. Settings switches
 between a plain waveform and a waveform with a lower quota arc. The arc represents
 the lowest remaining main Codex quota; unavailable data has a dashed arc. Appearance
 can follow the system or use light/dark mode independently of keyboard colors.
+In **Settings → 通用**, choose whether to include a percentage or task counts next
+to the icon. ▶ counts running sessions and ! counts sessions that need attention.
+Task and quota notifications are under **Settings → 提醒与通知**.
+
+### Appearance and layout in the current source build
+
+Open **外观与布局** in the workbench or Settings. Choose a recipe, or set the two
+colors, navigation material, interaction feedback, overview layout and density
+individually. The three view buttons on Overview also switch layouts. Drag the
+sample ring to check the material against different backgrounds. Double-click to
+reset its preview position. Store up to eight named combinations locally. Replacing
+one requires confirmation. Undo restores the appearance before the last applied
+recipe. Display placement, data sources, keyboard preferences, notification settings,
+low-power policy and system/light/dark mode stay independent.
+
+Glass uses native materials on macOS 26 or later and a visual-effect fallback on
+earlier systems. Reduce Transparency uses solid backgrounds. Reduce Motion takes
+priority. Low Power Mode pauses extra effects by default.
+The standalone **Codex Pulse Preview** uses synthetic sessions and temporary preferences.
 
 Use **⌘⇧M** for sticky mode. The pin keeps this card above ordinary windows; it is not
 a promise to cover protected dialogs or every full-screen Space. Switching between
@@ -23,9 +50,9 @@ the card and workbench hides the other window, preserving page state. Settings r
 independent. Closing windows does not stop monitoring; Quit does.
 
 The sticky card's size menu and **Settings → 便签与侧边栏** offer **Mini** (96 × 96),
-**Compact** (220 × 180), and **Standard** (344 × 344) content sizes in points. Mini is
-a quota ring with a number and no title bar; Compact adds reset time and consumption rate; Standard
-keeps trends and recent tasks. Size and pin choices are saved.
+**Strip** (326 × 72), **Compact** (220 × 180), and **Standard** (344 × 400) in points.
+Mini is a resizable ring. Strip shows both Codex windows and task status. Compact adds
+reset time and consumption rate. Standard keeps trends and recent tasks. Size and pin choices are saved.
 Standard retains the original resizable window; the new sizes and sidebar are optional.
 Drag the mini ring to move it. Right-click it for size, pin, workbench, Settings and
 close actions. Unknown or stale quota appears as a dash instead of a current number.
@@ -41,15 +68,31 @@ The full circular face and rim are draggable; transparent corners are excluded.
 
 Enable **屏幕侧边栏** from the menu bar, workbench, or the same Settings page (**⌘⇧B**
 toggles it). Choose the left/right edge, display, and auto-hide or always-visible mode.
-Drag the circular handle vertically or set its height in Settings. Auto-hide leaves a
-narrow edge target after 1.2 seconds; hover reveals the circle, and click opens quota
-details and recent tasks. Choose glass or solid for the detail panel. Click the handle
-again, click outside, or press Esc to dismiss it. The sidebar is independent of the
-sticky/workbench window and requires no new input permission. It returns to an available
-display if its saved display is disconnected.
+Hover over the edge to reveal the vertical rail immediately, with today's Codex
+token count and enabled quota sources. The callout points to the selected source
+and shows its available quota and reset information. Codex also shows the current
+account, recent sessions, and token totals. Click the handle or rail to open the overview, with Today, Month, and
+Lifetime Codex token totals above the grouped quotas. Click again, click outside,
+or press Esc to dismiss the overview. Drag the handle or rail into the desktop to
+open the mini ring at the drop position, and drag it back to an edge to dock it.
+The rail and preview follow the configured display and work with auto-hide. Rail dials
+show the value in the center. The inner dots show the five-hour balance when supplied
+and remain a static guide for sources with a weekly limit alone.
 
-**圆钮内容** switches between the waveform and a remaining-quota number. In
-**详情显示内容**, independently choose quota, reset time, consumption estimates, task
+Choose an overview, vertical ring stack, horizontal ring row, or quota bars
+under **便签与侧边栏 → 侧边栏 → 单击展开**. Rings show the weekly balance on the
+outside and the five-hour balance on the inside when available. Hover over a readout to
+see both values and any reset times. **跟随系统主屏幕** moves the handle and panel when
+macOS changes the primary display. Choose glass or solid in **桌面材质**. Adjust the
+glass preset, material, and transparency for the rail, preview, overview, and mini
+ring under **材质与圆环**. Select **薄荷圆环** there or in the ring's context menu
+for clear glass, a mint arc, subdued inner markings, and a numeric center.
+
+Turn on **设置 → 通用 → 显示 Antigravity 额度** to add Gemini and Claude/GPT to the sidebar and quota
+workbench. This setting is off by default. It reads the signed-in Google Antigravity CLI
+(`agy` 1.1.11 or later) through `/usage` and refreshes every two minutes while monitoring.
+
+In **单击面板内容**, independently choose quota, reset time, consumption estimates, task
 counters, recent tasks and trends; select 1–8 recent tasks. The default shows quota,
 reset time and three tasks. Hidden sections disappear and smaller selections shorten
 the panel. Reset and consumption choices apply only when quota is shown.
@@ -77,6 +120,12 @@ To start at login, add `/Applications/Codex Pulse.app` to macOS Login Items.
 G1–G5, letters, number row, modifiers, space, navigation, arrows and Esc/F11/F12.
 Search by name/color/effect, filter categories or page through presets. Paging alone
 does not change the active effect. Select a preset to save/apply it.
+
+Turn on **低亮底光** for the typing area, all configurable keys, or selected zones.
+Choose a single color or a horizontal/vertical gradient and set the bottom-layer
+brightness. Reactive pulses take priority over this layer. Quota keys, the numeric
+keypad, and the logo keep their status effects. The keyboard's idle and sleep settings
+still govern its output.
 
 **设计预览** simulates offline; clicking its keycaps only changes the preview.
 **实机发送帧** displays colors sent to the device. The display and keyboard may differ.
@@ -156,20 +205,42 @@ a backup. If you enabled the legacy source login agent, first run
 
 ### 日常使用
 
-登录 Codex 后启动 Pulse。**总览**显示额度、运行中任务和需要关注的状态；
-**任务**支持搜索和筛选本机最近 30 个未归档会话，在详情中可回到 Codex。
-**额度与趋势**显示服务端实际窗口与近期历史，消耗估计至少需要五分钟连续样本。
+登录 Codex 后启动 Pulse。在**总览**点击**需要关注**或**运行中**，即可查看相应的会话。点击具体会话会打开它的**任务**详情。
+按 **⌘F** 可按名称或 ID 搜索本机最近 30 个未归档会话。切换到**用量对比**可比较累计 Token，也可以从详情回到 Codex。
+
+在**额度与用量**中选择额度窗口可查看其趋势和重置时间。消耗估计至少需要五分钟连续采样。
+**账号 Token** 可按天或周查看服务用量，**时段分析**可按时间范围查询本机记录的 Credit、额度和任务 Token 历史。
 
 菜单栏提供打开工作台、便签、设置和退出。设置中可选择纯波形或波形加下半环，
 半环表示主 Codex 窗口中最低剩余额度；数据不可用时显示虚线。
-外观可跟随系统或固定深浅色，与键盘颜色独立。
+在**设置 → 通用**中，可以让菜单栏图标旁显示额度、任务或两者。▶ 表示运行中，! 表示需要关注。
+任务提醒和额度重置通知移到**设置 → 提醒与通知**。服务状态与 Tibo 主页在菜单栏的**相关链接**中。
+
+### 外观与布局（当前源码版）
+
+从工作台进入**外观与布局**。只想换总览排布时，点总览右上角的三个按钮即可。
+
+- **组合**提供晨露、潮汐、暮霞、墨迹。可保存 8 个本地组合，替换已有组合前会再次确认。**撤销套用**恢复上次套用前的样式。
+- **配色与材质**有 8 组配色。主色、辅助色可用系统取色器或六位十六进制色值调整。文字和图标会根据明暗背景调整亮度。左右拖动示例圆环查看透底效果，双击让它回到右侧，真实便签不会移动。
+- **布局**可选双栏总览、额度优先或任务专注。可调整导航栏、会话间距、圆角和总览会话上限（3–12 个）。前两种布局还可隐藏趋势、账号用量和键盘状态。
+- **便签与侧边栏**分为便签、侧边栏、材质与圆环、位置与显示器。独立设置的环色或指示灯颜色优先。便签环心可显示 Credit、百分比或重置次数，侧边栏双环显示每周和 5 小时额度。
+
+组合保留显示器、位置、置顶、数据来源、键盘和提醒配置。深浅模式与低电量策略单独设置。
+macOS 26 及更新系统使用原生玻璃，旧系统使用系统模糊材质。开启“减少透明度”后显示实色。
+系统“减少动态效果”优先，低电量模式默认暂停额外动效。独立预览版使用示例数据，设置仅本次有效。
+
+### 快捷操作与桌面
+
+**⌘1–6** 按顺序切换六个页面，**⌃⌘S** 收起或展开导航文字。
+**⌘F** 可从总览进入任务搜索。按 **Esc** 清除搜索词，保留状态筛选。
+双击会话、按 **⌘O** 或点总览任务右侧箭头可在 Codex 打开。异步提问的会话可同时出现在“运行中”和“需要关注”。
 
 **⌘⇧M**进入便签，用图钉切换普通窗口之上的置顶；不保证覆盖系统安全弹窗或所有全屏空间。
 便签与工作台互斥显示，保留页面状态；设置窗口独立。关闭窗口不停止监控，退出才会停止。
 
 在便签顶部的大小菜单或**设置 → 便签与侧边栏**中，选择**迷你**（96 × 96）、
-**紧凑**（220 × 180）或**标准**（344 × 344），尺寸为内容区的逻辑点。
-迷你只显示圆环与剩余数字，没有标题栏；紧凑增加重置时间和消耗速度，标准保留趋势与最近任务；大小与置顶状态自动保存。
+**横条**（326 × 72）、**紧凑**（220 × 180）或**标准**（344 × 400），尺寸为内容区的逻辑点。
+迷你显示可缩放圆环，横条并排显示两种额度与任务状态，紧凑增加重置时间和消耗速度，标准保留趋势与最近任务。大小与置顶状态自动保存。
 标准模式继续支持原有的手动缩放。原工作台、便签和小组件保留；小尺寸与侧边栏均为可选功能。
 拖动迷你圆环可以移动位置，右键可切换大小、置顶、打开工作台或设置，以及关闭便签。
 右键菜单内直接提供 **40–160 点大小滑块**、常用尺寸和恢复 96 点默认大小；圆环与数字同步缩放，选择自动保存。
@@ -181,12 +252,26 @@ a backup. If you enabled the legacy source login agent, first run
 额度未知或过期时，圆环显示横线，避免把旧数字当作当前额度。
 
 从菜单栏、工作台或同一设置页启用**屏幕侧边栏**，也可用 **⌘⇧B** 开关。
-支持选择左侧或右侧、显示器、自动隐藏或始终显示；上下拖动圆钮或在设置中调整高度。
-自动隐藏时，移开鼠标 1.2 秒后收成窄边，移入恢复圆钮，点击打开额度与最近任务详情。
-详情可选毛玻璃或实色；再次点击圆钮、点击外部或按 Esc 收起。
-侧边栏独立于便签与工作台，无需新增输入权限；断开指定显示器后会回到可用屏幕。
+支持选择左侧或右侧、显示器、自动隐藏或始终显示。悬停屏幕边缘直接展开贴边用量条，
+把鼠标移到某个来源即打开指向该来源的详情，查看可用额度和重置时间。
+用量条的数字居中；有 5 小时额度时，内圈点阵显示其剩余量，仅有每周额度时内圈保持固定。
+Codex 还显示当前账号、近期会话和 Token 用量。单击用量条或窄边入口打开总览，上方切换 Codex 今日、
+本月和累计 Token，下方按来源查看额度。再次点击、点击外部或按 Esc 可收起总览。
+把窄边入口或用量条拖入屏幕会在落点打开迷你圆环，拖回左右边缘可重新停靠。
 
-**圆钮内容**可选波形图标或剩余数字。**详情显示内容**中可分别选择剩余额度、重置时间、
+在**便签与侧边栏 → 侧边栏 → 单击展开**选择用量总览、竖排圆环、横排圆环或额度条。
+圆环外圈显示每周余额，内圈显示可用的 5 小时额度，悬停可查看
+两项数字及已知的重置时间。打开**跟随系统主屏幕**后，系统变更主屏幕时，侧边栏和展开面板会一起移动。
+**桌面材质**可切换液态玻璃或实色。在**材质与圆环**调整玻璃预设、材质和透明度，
+用量条、来源预览、总览和迷你圆环都会采用所选玻璃质感。想用透底的薄荷色数字圆环，
+在这里选择**薄荷圆环**预设，也可以右键点击现有圆环切换。
+**玻璃底色**可选择跟随外观、深色或更深，便签与侧边栏会自动使用适合深底的文字颜色。
+
+在**设置 → 通用**中开启默认关闭的**显示 Antigravity 额度**，便可在侧边栏和额度工作台查看 Gemini 与 Claude／GPT
+的额度。监控期间每两分钟通过已登录的 Google Antigravity CLI（`agy` 1.1.11 或更新版本）
+读取一次 `/usage`。
+
+**单击面板内容**中可分别选择剩余额度、重置时间、
 消耗估算、任务统计、最近任务和额度趋势，并指定显示 1–8 个任务。
 默认只显示额度、重置时间和 3 个最近任务；取消勾选会隐藏对应内容，较少的内容使用更短的面板。
 重置时间与消耗估算只在显示额度时生效。
@@ -208,6 +293,10 @@ a backup. If you enabled the legacy source login agent, first run
 **灯效工作室**提供 48 个预设、10 组色板、5 种亮度布局及 G1–G5、字母、数字行、修饰键、
 空格、导航、方向键、Esc/F11/F12 八区。支持名称/颜色/效果搜索、分类、翻页。
 翻页不应用，点击预设才保存并应用。
+
+开启**低亮底光**后，可为打字区、全部可配置键或所选分区设置底色和亮度，支持单色、
+横向渐变和纵向渐变。按键响应优先显示；配额键、数字小键盘和 Logo 继续显示状态，
+空闲降亮和休眠沿用键盘设置。
 
 **设计预览**可离线模拟，点击其中键帽只改变画面；**实机发送帧**显示软件输出，
 与实体亮度可能不同。输入监控获准后，普通按键可以驱动交互效果。

@@ -43,18 +43,24 @@ import SwiftUI
   card.mouseUp(with:cardEvent(.leftMouseUp))
   precondition(cardDrops==1,"docking is notified once after a real body drag")
   let dragWindow=NSWindow(contentRect:NSRect(x:300,y:300,width:96,height:96),styleMask:.borderless,backing:.buffered,defer:false)
+  dragWindow.isOpaque=false;dragWindow.backgroundColor = .clear;dragWindow.hasShadow=false
   let surface=MiniRingInteractionView();dragWindow.contentView=surface
-  // Real window-server hit routing needs painted content on the input surface,
-  // rather than a transparent native overlay over a non-interactive SwiftUI ring.
   surface.remaining=62
-  let pixels=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:96,pixelsHigh:96,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-  NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:pixels)
-  NSGraphicsContext.current!.cgContext.clear(surface.bounds)
-  surface.paintRing(background:true)
-  NSGraphicsContext.restoreGraphicsState()
-  precondition(pixels.colorAt(x:48,y:48)!.alphaComponent>0.9,"the interactive native surface must paint the visible ring")
+  surface.style = .solid
+  surface.layoutSubtreeIfNeeded()
+  let pixels=surface.bitmapImageRepForCachingDisplay(in:surface.bounds)!
+  surface.cacheDisplay(in:surface.bounds,to:pixels)
+  precondition(pixels.colorAt(x:48,y:48)!.alphaComponent>0.9,"the solid round fallback must paint its interior")
   precondition(pixels.colorAt(x:1,y:1)!.alphaComponent<0.1,"corners outside the ring must remain transparent")
+  surface.style = .glass
+  let mask=(surface.layer?.mask as? CAShapeLayer)?.path
+  precondition(mask?.boundingBox==surface.bounds,"the native glass must fill an exact circular clip")
+  precondition(mask?.contains(CGPoint(x:1,y:48))==true && mask?.contains(CGPoint(x:2,y:2))==false)
+  if #available(macOS 26.0,*),!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+   let shell=surface.subviews.first as? DesktopGlassView
+   let glass=shell?.subviews.first as? NSGlassEffectView
+   precondition(glass?.contentView === shell?.content,"the native ring ink belongs inside AppKit glass")
+  }
   var pointer=NSPoint.zero;surface.eventScreenLocation={_ in pointer}
   for point in [NSPoint(x:48,y:2),NSPoint(x:2,y:48),NSPoint(x:94,y:48),NSPoint(x:48,y:94)] {
    precondition(surface.hitTest(point) === surface,"the whole visible ring, including its rim, must be interactive")

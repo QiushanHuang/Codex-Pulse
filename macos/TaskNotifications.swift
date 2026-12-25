@@ -46,16 +46,16 @@ struct TaskReminderSettings:View {
                 HStack {
                     Text("macOS 通知："+reminders.authorization).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("允许系统通知"){reminders.requestAuthorization()}
+                    Button("允许系统通知"){reminders.requestAuthorization()}.disabled(model.isPreview)
                     Button("macOS 通知设置") {
                         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                    }
+                    }.disabled(model.isPreview)
                 }
             }
             Text("连接会备份并修改 ~/.codex/hooks.json；还需在 Codex 中审阅并信任。不会代你授权或回答。")
                 .font(.caption).foregroundStyle(.secondary)
             Button(model.hookConnectionBusy ? "正在连接…":"连接 Codex 权限与问题提醒") {model.connectTaskSignals()}
-                .disabled(model.hookConnectionBusy)
+                .disabled(model.hookConnectionBusy || model.isPreview)
                 .help("只传递任务 ID 和状态；完成提醒不需要此连接。")
             if let notice=model.hookNotice {Text(notice).font(.caption).foregroundStyle(.orange)}
             if model.notificationPreferences.cardsEnabled {
@@ -64,6 +64,11 @@ struct TaskReminderSettings:View {
                     reminders.present(alert)
                 }
             }
+        }.background(PreviewVisibility { visible in
+            if visible { reminders.refreshAuthorization() }
+        })
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if model.settingsCategory == .reminders { reminders.refreshAuthorization() }
         }
     }
 }
@@ -147,7 +152,7 @@ final class TaskAlertPanel:NSPanel {
         guard enabled else{return}
         UNUserNotificationCenter.current().getNotificationSettings{[weak self] settings in
             let text=settings.authorizationStatus == .authorized ? "已允许":settings.authorizationStatus == .denied ? "系统已关闭":"尚未授权"
-            Task{@MainActor in self?.authorization=text}
+            Task{@MainActor in if self?.authorization != text {self?.authorization=text}}
         }
     }
     func requestAuthorization() {

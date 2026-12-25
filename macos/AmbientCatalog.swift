@@ -20,8 +20,10 @@ extension AmbientCatalog {
         let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
         return presets.filter { p in
             let inCategory=category == "all" || (category == "gkeys" ? p.gkeyFocus:p.category == category)
+            guard inCategory else { return false }
+            if term.isEmpty { return true }
             let text=[p.name,p.id,p.description,p.palette,palettes[p.palette]?.name ?? ""].joined(separator:" ")
-            return inCategory && (term.isEmpty || text.localizedCaseInsensitiveContains(term))
+            return text.localizedCaseInsensitiveContains(term)
         }
     }
 }

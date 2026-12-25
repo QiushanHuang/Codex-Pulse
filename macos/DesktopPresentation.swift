@@ -13,14 +13,25 @@ enum GlassMaterial:String,CaseIterable,Identifiable {
     var title:String {self == .clear ? "清澈折射":"柔和磨砂"}
 }
 enum GlassPreset:String,CaseIterable,Identifiable {
-    case crystal,soft,contrast,custom
+    case mintRing,crystal,soft,contrast,custom
+    static let clearTransparency=1.0
     var id:String {rawValue}
     var title:String {
-        switch self {case .crystal:return "清透";case .soft:return "柔雾";case .contrast:return "高对比";case .custom:return "自定义"}
+        switch self {
+        case .mintRing:return "薄荷圆环"
+        case .crystal:return "清透易读"
+        case .soft:return "柔雾"
+        case .contrast:return "高对比"
+        case .custom:return "自定义"
+        }
     }
     var configuration:[String:Any] {
         switch self {
-        case .crystal:return ["glassPreset":rawValue,"glassTransparency":0.98,"glassMaterial":"clear"]
+        case .mintRing:
+            return ["glassPreset":rawValue,"glassMaterial":"clear","glassTransparency":Self.clearTransparency,
+                    "sidebarStyle":"glass","ringCenter":"percentage","outerRingColor":NSNull(),
+                    "innerRingColor":"#A6D9CB","miniRingLowWarning":false]
+        case .crystal:return ["glassPreset":rawValue,"glassTransparency":Self.clearTransparency,"glassMaterial":"clear"]
         case .soft:return ["glassPreset":rawValue,"glassTransparency":0.75,"glassMaterial":"regular"]
         case .contrast:return ["glassPreset":rawValue,"glassTransparency":0.35,"glassMaterial":"regular"]
         case .custom:return ["glassPreset":rawValue]
@@ -60,17 +71,18 @@ enum MiniRingSizing {
 }
 
 enum StickySize:String,CaseIterable,Identifiable {
-    case mini,compact,standard
+    case mini,strip,compact,standard
     var id:String {rawValue}
-    var title:String {self == .mini ? "迷你":self == .compact ? "紧凑":"标准"}
+    var title:String {self == .mini ? "迷你":self == .strip ? "横条":self == .compact ? "紧凑":"标准"}
     var contentSize:CGSize {
         switch self {
         case .mini:return CGSize(width:96,height:96)
+        case .strip:return CGSize(width:326,height:72)
         case .compact:return CGSize(width:220,height:180)
-        case .standard:return CGSize(width:344,height:384)
+        case .standard:return CGSize(width:344,height:400)
         }
     }
-    var detail:String {self == .mini ? "圆环与剩余数字 · 右键打开菜单":self == .compact ? "额度与重置时间":"趋势与最近任务"}
+    var detail:String {self == .mini ? "圆环与剩余数字 · 右键打开菜单":self == .strip ? "双额度与任务状态":self == .compact ? "额度与重置时间":"趋势与最近任务"}
 }
 
 enum MiniRingClickAction:String,CaseIterable,Identifiable {
@@ -91,10 +103,14 @@ enum StickyExpansionGeometry {
     }
 }
 
-enum SidebarBadge:String,CaseIterable,Identifiable {
-    case waveform,remaining
+enum SidebarHandleStyle:String,CaseIterable,Identifiable {
+    case bar,dots,segments
     var id:String {rawValue}
-    var title:String {self == .waveform ? "波形图标":"剩余数字"}
+    var title:String {self == .bar ? "连续光柱":self == .dots ? "四个点":"四段光条"}
+    func levels(remaining:Double) -> [Double] {
+        let value=remaining.isFinite ? max(0,min(100,remaining)):0
+        return (0..<4).map { max(0,min(1,(value-Double($0)*25)/25)) }
+    }
 }
 
 enum SidebarSection:String,CaseIterable,Identifiable {
@@ -128,17 +144,16 @@ struct SidebarContent:Equatable {
     func shows(_ section:SidebarSection)->Bool {
         sections.contains(section) && (!section.requiresQuota || sections.contains(.quota))
     }
-    var hasQuotaPage:Bool {shows(.quota) || shows(.trend)}
-    var showsTabs:Bool {hasQuotaPage && shows(.tasks)}
-    var hasBody:Bool {hasQuotaPage || shows(.tasks)}
-    func preferredHeight(quotaCount:Int,taskCount:Int)->CGFloat {
-        var height=132
-        if shows(.summary) {height += 82}
-        if showsTabs {height += 38}
-        if shows(.quota) {height += 126+max(1,min(3,quotaCount))*(50+(shows(.reset) ? 22:0)+(shows(.consumption) ? 36:0))}
-        if shows(.tasks) {height += 28+max(1,min(taskLimit,taskCount))*68}
+    func preferredHeight(quotaCount:Int,taskCount:Int,antigravityGroups:Int=0)->CGFloat {
+        var height=172
+        if shows(.summary) {height += 30}
+        if shows(.quota) {
+            let rows=max(1,min(3,(quotaCount+1)/2))+min(3,antigravityGroups)
+            height += 60+rows*(60+(shows(.reset) ? 16:0)+(shows(.consumption) ? 20:0))
+        }
+        if shows(.tasks) {height += 34+max(1,min(taskLimit,taskCount))*52}
         if shows(.trend) {height += 90}
-        return CGFloat(max(200,min(570,height)))
+        return CGFloat(max(200,min(690,height)))
     }
 }
 
@@ -193,6 +208,91 @@ enum SidebarStyle:String,CaseIterable,Identifiable {
     var title:String {self == .glass ? "液态玻璃":"实色"}
 }
 
+enum GlassBackgroundTone:String,CaseIterable,Identifiable {
+    case system,dark,deeper
+    var id:String {rawValue}
+    var title:String {
+        switch self {
+        case .system:return "跟随外观"
+        case .dark:return "深色"
+        case .deeper:return "更深"
+        }
+    }
+}
+
+struct DesktopGlassAppearance: Equatable {
+    static let cardRadius:CGFloat=28
+    static let cardBottomInset:CGFloat=20
+    static let railRadius:CGFloat=22
+    var style: SidebarStyle = .glass
+    var material: GlassMaterial = .clear
+    var transparency = GlassPreset.clearTransparency
+    var softensBackdrop = false
+    var backgroundTone:GlassBackgroundTone = .system
+
+    var accentInk: AdaptiveInk? = nil
+    var tintAmount: Double = 0
+    var motion: PulseMotion = .natural
+    var pauseWhenLowPower = true
+    var prefersDarkGlass:Bool {style == .glass && backgroundTone != .system}
+    var renderedMaterial: GlassMaterial {softensBackdrop ? .regular:material}
+    var softened: Self {
+        var result=self
+        result.softensBackdrop=true
+        return result
+    }
+
+    var tintStrength: Double {
+        // Clear glass retains the wallpaper's detail. Keep a base native tint for text.
+        material == .clear ? 0.52+(1-transparency)*0.16:(1-transparency)*0.18
+    }
+    var darkeningOpacity:Double {
+        switch backgroundTone {
+        case .system:return 0
+        case .dark:return 0.24
+        case .deeper:return 0.44
+        }
+    }
+}
+
+enum SidebarLayout: String, CaseIterable, Identifiable {
+    case detail, vertical, horizontal, bars
+    // Older releases stored the compact layout. The new click overview is the
+    // default until the user selects a layout for this interaction.
+    static let clickPreferenceKey = "sidebarClickLayout"
+    var id: String { rawValue }
+    var showsDials: Bool { self == .vertical || self == .horizontal }
+    var title: String {
+        switch self {
+        case .detail: return "用量总览"
+        case .vertical: return "竖排圆环"
+        case .horizontal: return "横排圆环"
+        case .bars: return "额度条"
+        }
+    }
+    func quotaSize(count: Int) -> CGSize {
+        switch self {
+        case .vertical: return CGSize(width: 132, height: 67 + 103 * count)
+        case .horizontal: return CGSize(width: max(152, 24 + 105 * count), height: 157)
+        case .bars: return CGSize(width: 286, height: 48 + 76 * count)
+        case .detail: return .zero
+        }
+    }
+}
+
+enum SidebarQuotaSource: String, CaseIterable, Identifiable {
+    case codex, gemini, claudeGPT = "claude-gpt"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .codex: return "Codex"
+        case .gemini: return "Gemini"
+        case .claudeGPT: return "Claude／GPT"
+        }
+    }
+    static func visible(antigravity: Bool) -> [Self] { antigravity ? allCases : [.codex] }
+}
+
 enum DesktopPalette {
     static func normalized(_ value:Any?)->String? {
         guard let raw=value as? String else {return nil}
@@ -244,15 +344,18 @@ struct SidebarResizeSession {
 }
 
 struct DesktopPreferences:Equatable {
-    var glassTransparency=0.98
+    var style = PulseStyle()
+    var glassTransparency=GlassPreset.clearTransparency
     var glassPreset:GlassPreset = .crystal
     var glassMaterial:GlassMaterial = .clear
+    var glassBackgroundTone:GlassBackgroundTone = .system
     var positionPreset:DesktopPositionPreset = .custom
     var placementScreenID=""
     var stickyPositionX=0.5
     var stickyPositionY=0.5
     var outerRingColor:String?=nil
     var innerRingColor:String?=nil
+    var miniRingLowWarning=true
     var ringCenter:RingCenterContent = .credit
     var stickySize:StickySize = .standard
     var miniDiameter=MiniRingSizing.defaultDiameter
@@ -265,15 +368,27 @@ struct DesktopPreferences:Equatable {
     var sidebarAutoHide=true
     var sidebarPosition=0.5
     var sidebarScreenID=""
+    var sidebarFollowPrimary=false
+    var sidebarLayout:SidebarLayout = .detail
+    var antigravityEnabled=false
     var sidebarStyle:SidebarStyle = .glass
-    var sidebarBadge:SidebarBadge = .waveform
+    var glassAppearance:DesktopGlassAppearance {
+        DesktopGlassAppearance(style:sidebarStyle,material:glassMaterial,transparency:glassTransparency,backgroundTone:glassBackgroundTone,
+                               accentInk:style.accentInk,tintAmount:style.tintAmount,motion:style.motion,pauseWhenLowPower:style.pauseWhenLowPower)
+    }
+    var prefersDarkGlass:Bool {glassAppearance.prefersDarkGlass}
+    var sidebarHandleStyle:SidebarHandleStyle = .bar
+    var sidebarHandleColor:String? = nil
+    var quotaGraceMinutes=5.0
     var sidebarContent=SidebarContent()
     init(_ values:[String:Any]=[:]) {
+        style = PulseStyle(values)
         let hasCustom=values["glassTransparency"] != nil || values["outerRingColor"] != nil || values["innerRingColor"] != nil
         glassPreset=GlassPreset(rawValue:values["glassPreset"] as? String ?? "") ?? (hasCustom ? .custom:.crystal)
         let presetDefaults=glassPreset.configuration
-        glassTransparency=presetDefaults["glassTransparency"] as? Double ?? 0.98
+        glassTransparency=presetDefaults["glassTransparency"] as? Double ?? GlassPreset.clearTransparency
         glassMaterial=GlassMaterial(rawValue:values["glassMaterial"] as? String ?? presetDefaults["glassMaterial"] as? String ?? "clear") ?? .clear
+        glassBackgroundTone=GlassBackgroundTone(rawValue:values["glassBackgroundTone"] as? String ?? "") ?? .system
         positionPreset=DesktopPositionPreset(rawValue:values["positionPreset"] as? String ?? "") ?? .custom
         placementScreenID=values["placementScreenID"] as? String ?? ""
         if let x=values["stickyPositionX"] as? Double,x.isFinite {stickyPositionX=max(0,min(1,x))}
@@ -281,6 +396,7 @@ struct DesktopPreferences:Equatable {
         if let value=values["glassTransparency"] as? Double,value.isFinite {glassTransparency=max(0,min(1,value))}
         outerRingColor=DesktopPalette.normalized(values["outerRingColor"])
         innerRingColor=DesktopPalette.normalized(values["innerRingColor"])
+        miniRingLowWarning=values["miniRingLowWarning"] as? Bool ?? true
         ringCenter=RingCenterContent(rawValue:values["ringCenter"] as? String ?? "") ?? .credit
         stickySize=StickySize(rawValue:values["stickySize"] as? String ?? "") ?? .standard
         if let value=values["miniDiameter"] as? Double {miniDiameter=MiniRingSizing.normalized(value)}
@@ -292,42 +408,82 @@ struct DesktopPreferences:Equatable {
         sidebarAutoHide=values["sidebarAutoHide"] as? Bool ?? true
         if let position=values["sidebarPosition"] as? Double,position.isFinite {sidebarPosition=max(0,min(1,position))}
         sidebarScreenID=values["sidebarScreenID"] as? String ?? ""
+        sidebarFollowPrimary=values["sidebarFollowPrimary"] as? Bool ?? false
+        sidebarLayout=SidebarLayout(rawValue:values[SidebarLayout.clickPreferenceKey] as? String ?? "") ?? .detail
+        antigravityEnabled=values["antigravityEnabled"] as? Bool ?? false
         sidebarStyle=SidebarStyle(rawValue:values["sidebarStyle"] as? String ?? "") ?? .glass
-        sidebarBadge=SidebarBadge(rawValue:values["sidebarBadge"] as? String ?? "") ?? .waveform
+        sidebarHandleStyle=SidebarHandleStyle(rawValue:values["sidebarHandleStyle"] as? String ?? "") ?? .bar
+        sidebarHandleColor=DesktopPalette.normalized(values["sidebarHandleColor"])
+        if let value=values["quotaGraceMinutes"] as? Double,value.isFinite {quotaGraceMinutes=max(1,min(30,value))}
         sidebarContent=SidebarContent(values)
+    }
+
+    func sidebarDisplayID(primary: String?, previous: String, available: [String]) -> String? {
+        let candidates = sidebarFollowPrimary ? [primary] : [sidebarScreenID, previous, primary]
+        return candidates.compactMap { $0 }.first(where: available.contains) ?? available.first
     }
 }
 
 enum SidebarGeometry {
-    static func handle(in screen:CGRect,side:SidebarSide,position:Double,tucked:Bool)->CGRect {
-        let height=min(48,screen.height),width=min(tucked ? 12:48,screen.width)
-        let inset:CGFloat=tucked ? 0:6
+    static let railWidth:CGFloat=86
+    static let railFlare:CGFloat=19
+    static let railHeaderHeight:CGFloat=59
+    static let railRowHeight:CGFloat=74
+    static let railBottom:CGFloat=8
+    static let calloutDepth:CGFloat=12
+    static let calloutHalfHeight:CGFloat=12
+
+    static func handle(in screen:CGRect,side:SidebarSide,position:Double)->CGRect {
+        let height=min(48,screen.height),width=min(12,screen.width)
         let fraction=position.isFinite ? max(0,min(1,position)):0.5
         let y=screen.minY+CGFloat(fraction)*max(0,screen.height-height)
-        let x=side == .left ? screen.minX+inset:screen.maxX-width-inset
-        return CGRect(x:max(screen.minX,min(x,screen.maxX-width)),y:y,width:width,height:height)
+        let x=side == .left ? screen.minX:screen.maxX-width
+        return CGRect(x:x,y:y,width:width,height:height)
     }
     static func detail(in screen:CGRect,handle:CGRect,side:SidebarSide,preferredHeight:CGFloat=570,preferredWidth:CGFloat=376)->CGRect {
-        let width=min(max(300,preferredWidth),max(1,screen.width-16)),height=min(max(200,preferredHeight),max(1,screen.height-16))
+        quotaDetail(in:screen,handle:handle,side:side,size:CGSize(width:max(300,preferredWidth),height:max(200,preferredHeight)))
+    }
+    static func quotaDetail(in screen:CGRect,handle:CGRect,side:SidebarSide,size:CGSize)->CGRect {
+        let width=min(size.width,max(1,screen.width-16)),height=min(size.height,max(1,screen.height-16))
         let proposedX=side == .left ? handle.maxX+10:handle.minX-width-10
         return CGRect(x:max(screen.minX+8,min(proposedX,screen.maxX-width-8)),
                       y:max(screen.minY+8,min(handle.midY-height/2,screen.maxY-height-8)),width:width,height:height)
+    }
+    static func hoverRail(in screen:CGRect,handle:CGRect,side:SidebarSide,count:Int)->CGRect {
+        let width=min(railWidth,screen.width)
+        let height=min(screen.height,railHeight(count:count))
+        let x=side == .left ? screen.minX:screen.maxX-width
+        let y=max(screen.minY,min(handle.midY-height/2,screen.maxY-height))
+        return CGRect(x:x,y:y,width:width,height:height)
+    }
+    static func railHeight(count:Int)->CGFloat {
+        2*railFlare+railHeaderHeight+CGFloat(max(1,count))*railRowHeight+railBottom
+    }
+    static func hoverRowHeight(in height:CGFloat,count:Int)->CGFloat {
+        max(0,min(railRowHeight,(height-2*railFlare-railHeaderHeight-railBottom)/CGFloat(max(1,count))))
+    }
+    static func hoverRowCenter(in rail:CGRect,index:Int,count:Int)->CGFloat {
+        rail.maxY-railFlare-railHeaderHeight-(CGFloat(index)+0.5)*hoverRowHeight(in:rail.height,count:count)
+    }
+    static func hoverPreviewSize(source:SidebarQuotaSource,showsTasks:Bool,measuredHeight:CGFloat?=nil)->CGSize {
+        let estimate:CGFloat=source == .codex ? (showsTasks ? 630:454):292
+        let height=measuredHeight.flatMap{$0.isFinite && $0>0 ? max(126,ceil($0)):nil} ?? estimate
+        return CGSize(width:356+calloutDepth,height:height)
+    }
+    static func hoverPreview(in screen:CGRect,rail:CGRect,side:SidebarSide,rowCenterY:CGFloat,size:CGSize)->CGRect {
+        let nearX=side == .left ? rail.maxX:rail.minX
+        let available=side == .left ? screen.maxX-8-nearX:nearX-screen.minX-8
+        let width=max(0,min(size.width,available))
+        let height=max(0,min(size.height,screen.height-16))
+        let y=max(screen.minY+8,min(rowCenterY-height/2,screen.maxY-height-8))
+        return CGRect(x:side == .left ? nearX:nearX-width,y:y,width:width,height:height)
+    }
+    static func arrowOffset(in preview:CGRect,rowCenterY:CGFloat)->CGFloat {
+        let margin=min(preview.height/2,DesktopGlassAppearance.cardRadius+calloutHalfHeight)
+        return max(margin,min(preview.maxY-rowCenterY,preview.height-margin))
     }
     static func position(centerY:CGFloat,in screen:CGRect)->Double {
         let travel=max(1,screen.height-min(48,screen.height))
         return max(0,min(1,Double((centerY-screen.minY-24)/travel)))
     }
-}
-
-struct SidebarInteraction:Equatable {
-    private(set) var autoHide=true
-    private(set) var pointerInside=false
-    private(set) var expanded=false
-    private(set) var tucked=false
-    mutating func hover(_ inside:Bool) {pointerInside=inside;if inside {tucked=false}}
-    mutating func toggleDetails() {expanded.toggle();tucked=false}
-    mutating func dismiss() {expanded=false}
-    mutating func setAutoHide(_ value:Bool) {autoHide=value;if !value {tucked=false}}
-    mutating func hideIfIdle() {if autoHide && !pointerInside && !expanded {tucked=true}}
-    mutating func reset() {pointerInside=false;expanded=false;tucked=false}
 }

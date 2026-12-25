@@ -90,6 +90,16 @@ On macOS 15+, this also checks a cold SwiftUI launch with the sidebar already en
 using Launch Services and a completion receipt. macOS 14 runs the native surface
 checks but reports the separate cold-launch scene check as unavailable.
 
+### Isolated workbench preview
+
+Run `python3 scripts/preview_desktop.py --build-only --output build/preview` and open
+`build/preview/Codex Pulse Preview.app` to try the workbench with synthetic data.
+Use `--workbench-only --composited` for screenshots that include the system glass
+layers. The capture targets only windows created by the preview process.
+The optional `--benchmark` and `--replay` flags build optimized fixtures. Process energy
+counters exclude the display and other processes. Record window visibility along with
+the results. See [scope and limits](appearance-and-performance.md).
+
 ## Reproduce the arm64 package
 
 The release packager needs **Python 3.12+**, a matching **2.2.1** app and extension,
@@ -190,7 +200,12 @@ Swift 检查接受`PULSE_MACOS_SDK`和`DEVELOPER_DIR`，不启动真实监控或
 `--interactive` 打开独立测试应用，`--build-only` 只编译；不会启动监控、控制键盘或替换已安装应用。
 macOS 15+ 额外检查已启用侧边栏时的冷启动，macOS 14 仅运行原生展示检查。
 
-若出现 Swift 宏插件不匹配，使用匹配的编译器/SDK。本次主应用使用 CLT 的 MacOSX26.5.sdk，
+要试用工作台，运行 `python3 scripts/preview_desktop.py --build-only`，然后打开
+`build/desktop-preview/Codex Pulse Preview.app`。预览版只使用示例数据和临时设置。
+`--workbench-only --composited` 可截取预览自身的窗口，包含系统合成的玻璃层。
+[设计参考与验证记录](appearance-and-performance.md)说明了合成测试与实际使用之间的差别。
+
+若出现 Swift 宏插件不匹配，使用匹配的编译器和 SDK。历史版本 2.1.3 主应用使用 CLT 的 MacOSX26.5.sdk，
 扩展由 Xcode 重新编译；对应命令与扩展位置见上方英文段。不要照抄本机不存在的 SDK 路径。
 Intel 源码编译尚未验证。
 

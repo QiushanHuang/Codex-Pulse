@@ -5,105 +5,51 @@ private let workbenchSurface = Color(nsColor: .controlBackgroundColor).opacity(0
 
 struct WorkbenchShell: View {
     @ObservedObject var model: PulseModel
-    @Environment(\.openWindow) private var openWindow
-    @State private var selectedTaskID: String?
+    @State private var taskBrowser = WorkbenchTaskBrowser()
+    private var theme: PulseStyle { model.desktopPreferences.style }
+    private var icons: Bool { theme.iconNavigation }
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 220)
-            Divider()
+            WorkbenchNavigation(model: model, state: NavigationState(model: model))
+                .equatable()
+                .frame(width: icons ? 64 : 200)
+                .modifier(PulseNavigationSurface())
+                .padding(.vertical, 12).padding(.leading, 12)
             VStack(spacing: 0) {
                 if let notice = model.configurationNotice {
                     WorkbenchNotice(message: notice, symbol: "exclamationmark.triangle")
-                        .padding(.horizontal, 28).padding(.top, 16)
+                        .padding(.horizontal, 26).padding(.top, 16)
                 }
                 if let error = model.error {
-                    WorkbenchNotice(message: error, symbol: "exclamationmark.circle")
-                        .padding(.horizontal, 28).padding(.top, 12)
+                    HStack {
+                        WorkbenchNotice(message: error, symbol: "exclamationmark.circle")
+                        if !model.running { Button("重新启动监控") { model.start() } }
+                        Button { model.error = nil } label: { Image(systemName: "xmark.circle") }
+                            .buttonStyle(.plain).accessibilityLabel("关闭错误提示")
+                    }.padding(.horizontal, 26).padding(.top, 12)
                 }
-                InputAttentionNotice(model:model).padding(.horizontal,28)
+                if model.running && model.lighting && model.preferences.ambientEnabled && model.preferences.ambientInputEnabled {
+                    InputAttentionNotice(model:model).padding(.horizontal,26)
+                }
                 page.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(PulseWindowBackground())
-        .frame(minWidth: 1024, idealWidth: 1280, minHeight: 700, idealHeight: 820)
-        .tint(pulseMint)
+        .background { PulseBackdrop().ignoresSafeArea(.container, edges: .top) }
+        .frame(minWidth: icons ? 896 : 1024, idealWidth: 1280, minHeight: 640, idealHeight: 820)
+        .tint(theme.accent)
         .desktopAppearance(model.desktopPreferences)
-            .preferredColorScheme(model.appearance.preferredScheme)
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "waveform.path").font(.system(size: 25, weight: .semibold)).foregroundStyle(pulseMint)
-                Text("Codex Pulse").font(.system(size: 20, weight: .semibold))
-            }.padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 32)
-            navigationGroup("Codex 工作台", routes: [.overview, .tasks, .quota])
-            Divider().padding(.horizontal, 20).padding(.vertical, 23)
-            navigationGroup("键盘联动", routes: [.devices, .rules, .studio])
-            Spacer(minLength: 20)
-            VStack(alignment: .leading, spacing: 17) {
-                Button { model.presentWindow("sticky",using:{openWindow(id:$0)}) } label: {
-                    Label("便签模式",systemImage:"rectangle.portrait").frame(maxWidth:.infinity,alignment:.leading)
-                }.buttonStyle(.plain).help("打开常驻桌面的监控小窗")
-                Button {model.toggleSidebar()} label: {
-                    Label(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏":"屏幕侧边栏",systemImage:"sidebar.right").frame(maxWidth:.infinity,alignment:.leading)
-                }.buttonStyle(.plain).help("在屏幕边缘显示状态入口")
-                Button { openWindow(id: "settings") } label: {
-                    Label("设置", systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(.plain).keyboardShortcut(",", modifiers: .command)
-                HStack {
-                    Label("外观", systemImage: "circle.lefthalf.filled").foregroundStyle(.secondary)
-                    Spacer()
-                    Menu {
-                        ForEach(PulseAppearance.allCases) { appearance in
-                            Button { model.setAppearance(appearance) } label: {
-                                Label(appearance.title, systemImage: model.appearance == appearance ? "checkmark" : appearance.symbol)
-                            }
-                        }
-                    } label: { Text(model.appearance.title) }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("选择外观")
-                }.font(.callout)
-                Divider()
-                HStack(spacing: 8) {
-                    Circle().fill(model.running ? pulseMint : Color.orange).frame(width: 7, height: 7)
-                    Text(model.running ? "后台运行中" : "后台未运行").font(.caption)
-                }
-                Text(model.snapshot.generatedAt > 0 ? "更新于 \(workbenchDate(model.snapshot.generatedAt))" : "等待首次数据")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }.padding(20)
-        }.background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
-    }
-
-    private func navigationGroup(_ title: String, routes: [WorkbenchRoute]) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 5)
-            ForEach(routes) { route in
-                Button { model.route = route } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: route.symbol).font(.system(size: 17)).frame(width: 22)
-                        Text(route.title).font(.system(size: 14, weight: model.route == route ? .semibold : .regular))
-                        Spacer(minLength: 0)
-                        if route == .tasks, model.snapshot.activeCount > 0 {
-                            Text("\(model.snapshot.activeCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }.padding(.horizontal, 12).padding(.vertical, 11)
-                        .foregroundStyle(model.route == route ? pulseMint : Color.primary)
-                        .background(model.route == route ? pulseMint.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(model.route == route ? .isSelected : [])
-            }
-        }.padding(.horizontal, 12)
+        .preferredColorScheme(model.appearance.preferredScheme)
     }
 
     @ViewBuilder private var page: some View {
         switch model.route {
         case .overview:
-            WorkbenchOverview(model: model) { task in selectedTaskID = task.id; model.route = .tasks }
+            WorkbenchOverview(model: model)
         case .tasks:
-            WorkbenchTaskPage(model: model, selectedID: $selectedTaskID)
+            WorkbenchTaskPage(model: model, browser: $taskBrowser)
         case .quota:
-            WorkbenchQuotaPage(model: model)
+            WorkbenchQuotaPage(model: model, section: $model.quotaSection, selectedID: $model.selectedQuotaID)
         case .devices:
             WorkbenchDevicesPage(model: model)
         case .rules:
@@ -117,18 +63,167 @@ struct WorkbenchShell: View {
     }
 }
 
-private struct WorkbenchHeader: View {
+/// Keep a task's changing token total out of sidebar layout and glass.
+private struct NavigationState: Equatable {
+    let route: WorkbenchRoute
+    let sidebarEnabled: Bool
+    let minute: Double
+    let attention: Int
+    let running: Bool
+    let stale: Bool
+    let theme: PulseStyle
+    let today: Date
+
+    @MainActor init(model: PulseModel) {
+        route = model.route
+        theme = model.desktopPreferences.style
+        sidebarEnabled = model.desktopPreferences.sidebarEnabled
+        running = model.running
+        stale = model.snapshot.taskSampleStale || model.snapshot.taskError != nil
+        minute = floor(model.snapshot.generatedAt / 60)
+        attention = running && !stale ? model.snapshot.tasks.filter(TaskStatusFilter.attention.matches).count : 0
+        today = Calendar.current.startOfDay(for: Date())
+    }
+}
+
+private struct WorkbenchNavigation: View, Equatable {
+    let model: PulseModel
+    let state: NavigationState
+    @Environment(\.openWindow) private var openWindow
+    private var theme: PulseStyle { state.theme }
+    private var icons: Bool { theme.iconNavigation }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.state == rhs.state
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                if !icons {
+                    Image(systemName: "waveform.path").font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(theme.accent).accessibilityHidden(true)
+                    Text("Codex Pulse").font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.84)
+                    Spacer(minLength: 0)
+                }
+                Button { model.saveDesktopSettings(["iconNavigation": !icons]) } label: {
+                    Image(systemName: "sidebar.leading").frame(width: 30, height: 30).contentShape(Rectangle())
+                }.buttonStyle(WorkbenchRowButtonStyle()).foregroundStyle(.secondary)
+                    .help(icons ? "展开导航" : "收起导航").accessibilityLabel(icons ? "展开导航" : "收起导航")
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+            }.frame(maxWidth: .infinity).padding(.horizontal, icons ? 0 : 5).padding(.top, 18).padding(.bottom, 23)
+            navigationGroup("工作台", routes: [.overview, .tasks, .quota])
+            Divider().padding(.horizontal, 9).padding(.vertical, 17)
+            navigationGroup("键盘联动", routes: [.devices, .rules, .studio])
+            Spacer(minLength: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                utilityButton("便签模式", symbol: "rectangle.on.rectangle") {
+                    model.presentWindow("sticky", using: { openWindow(id: $0) })
+                }
+                utilityButton(state.sidebarEnabled ? "关闭屏幕侧边栏" : "屏幕侧边栏",
+                              symbol: state.sidebarEnabled ? "sidebar.right.fill" : "sidebar.right") {
+                    model.toggleSidebar()
+                }
+                utilityButton("外观与布局", symbol: "paintpalette") {
+                    model.settingsCategory = .appearance
+                    openWindow(id: "settings")
+                }
+                utilityButton("设置", symbol: "gearshape") { openWindow(id: "settings") }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            Divider().padding(.horizontal, 9).padding(.vertical, 10)
+            monitorStatus.padding(.bottom, 12)
+        }.padding(.horizontal, 10)
+    }
+
+    private func utilityButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 21)
+                if !icons { Text(title); Spacer(minLength: 0) }
+            }.font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 34)
+                .padding(.horizontal, icons ? 0 : 10)
+        }.buttonStyle(WorkbenchRowButtonStyle()).accessibilityLabel(title).help(title)
+    }
+
+    private var monitorStatus: some View {
+        let status = !state.running ? "监控已暂停" : state.stale ? "等待同步" : "监控运行中"
+        let updated = state.minute > 0 ? workbenchDate(state.minute * 60) : "等待首次数据"
+        return Button {
+            model.settingsCategory = .general
+            openWindow(id: "settings")
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: state.running ? "waveform.path.ecg" : "pause.circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(state.running && !state.stale ? theme.accent : workbenchAmber)
+                    .frame(width: 21)
+                if !icons {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(status).font(.callout.weight(.medium))
+                        Text(updated).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: .infinity, minHeight: 43).padding(.horizontal, icons ? 0 : 10)
+        }.buttonStyle(WorkbenchRowButtonStyle()).accessibilityLabel("\(status)，\(updated)")
+            .accessibilityHint("打开后台监控设置").help("\(status) · \(updated) · 打开后台监控设置")
+    }
+
+    private func navigationGroup(_ title: String, routes: [WorkbenchRoute]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !icons {
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.bottom, 4)
+            }
+            ForEach(routes) { route in
+                let selected = state.route == route
+                let attention = route == .tasks ? state.attention : 0
+                Button { model.route = route } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: route.symbol).font(.system(size: 16)).frame(width: 21)
+                            .overlay(alignment: .topTrailing) {
+                                if icons && attention > 0 { Circle().fill(workbenchAmber).frame(width: 7, height: 7).offset(x: 5, y: -3) }
+                            }
+                        if !icons {
+                            Text(route.title).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                            Spacer(minLength: 0)
+                            if attention > 0 {
+                                Text("\(attention)").font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(workbenchAmber).padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(workbenchAmber.opacity(0.12), in: Capsule())
+                                    .help("\(attention) 个任务需要关注")
+                            }
+                        }
+                    }.padding(.horizontal, icons ? 0 : 10)
+                        .frame(maxWidth: .infinity, minHeight: 39)
+                        .foregroundStyle(selected ? theme.accent : Color.primary)
+                        .background(selected ? theme.accent.opacity(0.13) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }.buttonStyle(WorkbenchRowButtonStyle())
+                    .keyboardShortcut(KeyEquivalent(Character(route.shortcut)), modifiers: .command)
+                    .help("\(route.title)  ⌘\(route.shortcut)")
+                    .accessibilityLabel(route.title).accessibilityValue(attention > 0 ? "\(attention) 项需要关注" : "")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+}
+
+struct WorkbenchHeader: View {
     let title: String
     var info: String? = nil
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).font(.system(size: 29, weight: .bold))
+            Text(title).font(.system(size: 29, weight: .bold)).accessibilityAddTraits(.isHeader)
             if let info { PulseInfo(title: title, message: info) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-private struct WorkbenchNotice: View {
+struct WorkbenchNotice: View {
     let message: String
     var symbol = "info.circle"
     var body: some View {
@@ -140,7 +235,7 @@ private struct WorkbenchNotice: View {
     }
 }
 
-private struct WorkbenchEmptyState: View {
+struct WorkbenchEmptyState: View {
     let title: String
     let detail: String
     let symbol: String
@@ -153,465 +248,26 @@ private struct WorkbenchEmptyState: View {
     }
 }
 
-private struct WorkbenchOverview: View {
-    @ObservedObject var model: PulseModel
-    let chooseTask: (PulseTask) -> Void
-    private var currentTasks: [PulseTask] { Array(WorkbenchTasks.filtered(model.snapshot.tasks).prefix(4)) }
-    private var attentionCount: Int { WorkbenchTasks.filtered(model.snapshot.tasks, filter: .attention).count }
+/// Uses the bundled layout geometry and the current palette. This is a
+/// static illustration, independent of discovery and the live preview lease.
+private struct KeyboardIllustration: View {
+    @Environment(\.pulseStyle) private var theme
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 27) {
-                WorkbenchHeader(title: "工作总览")
-                quotaSummary
-                HStack(spacing: 24) {
-                    overviewValue("Credit 余额", value: model.snapshot.credits?.display(fresh:!model.snapshot.stale) ?? "—", color:pulseCredit)
-                    Divider()
-                    overviewValue("可用重置次数", value: model.snapshot.stale ? "—" : model.snapshot.resetCredits.map { "\($0) 次" } ?? "—", color:pulseMint)
-                    Divider()
-                    AccountUsageSummary(snapshot:model.snapshot)
-                        .frame(maxWidth: .infinity)
-                }.padding(18).fixedSize(horizontal: false, vertical: true)
-                    .background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
-                HStack(spacing: 14) {
-                    metric("运行中", value: model.snapshot.activeCount, symbol: "bolt", color: pulseMint)
-                    metric("需要关注", value: attentionCount, symbol: "exclamationmark.circle", color: .orange)
-                    metric("今日轮次结束", value: model.snapshot.completedToday, symbol: "checkmark.circle", color: .secondary)
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("当前任务").font(.title3.weight(.semibold))
-                        Spacer()
-                        Button { model.route = .tasks } label: { Label("查看任务", systemImage: "arrow.right") }
-                            .buttonStyle(.plain).foregroundStyle(pulseMint)
-                    }
-                    WorkbenchTaskFreshness(snapshot: model.snapshot)
-                    if currentTasks.isEmpty {
-                        WorkbenchEmptyState(title: "还没有任务记录", detail: "打开 Codex 开始任务后，可在这里查看本机最近的会话状态。", symbol: "list.bullet.rectangle")
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(currentTasks) { task in
-                                Button { chooseTask(task) } label: {
-                                    HStack(spacing: 13) {
-                                        Image(systemName: "doc.text").font(.title3).foregroundStyle(.secondary)
-                                            .frame(width: 38, height: 42).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(task.title.isEmpty ? "未命名任务" : task.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                                            Text(task.usageSummary).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer(minLength: 8)
-                                        WorkbenchTaskBadge(task: task).frame(width: 92, alignment: .leading)
-                                        Text(workbenchDate(task.at)).font(.caption).foregroundStyle(.secondary).frame(width: 105, alignment: .trailing)
-                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                                    }.padding(.vertical, 13).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                if task.id != currentTasks.last?.id { Divider() }
-                            }
-                        }
-                    }
-                }
-                Button { model.route = .devices } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "keyboard").font(.title2).foregroundStyle(pulseMint)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(model.selectedDevice?.name ?? (model.selectedDeviceKey != nil ? "所选设备暂不可用" : "键盘联动")).font(.headline)
-                            Text(deviceSummary).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text("查看设备").font(.callout)
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.padding(18).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }.padding(28)
-        }
-    }
-    private var deviceSummary: String {
-        if model.deviceInventory.isStale() { return "设备状态待刷新；Codex 工作台可独立使用" }
-        if let selected = model.selectedDeviceKey, model.deviceInventory.activeKey == selected { return model.snapshot.keyboard.message }
-        if model.selectedDeviceKey != nil { return "已保留设备选择 · \(model.lighting ? "等待联动" : "灯光关闭")" }
-        return "尚未选择设备"
-    }
-    private func metric(_ title: String, value: Int, symbol: String, color: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("\(value)").font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
-                Text(title).font(.caption).foregroundStyle(.secondary)
+        let accent = theme.accent, other = theme.companion
+        Canvas { context, size in
+            let scale = size.width / 24.8
+            for key in AmbientCatalog.shared.keys {
+                let bounds = CGRect(x: (key.x + 1.7) * scale, y: key.y * scale,
+                                    width: (key.w - 0.12) * scale, height: (key.h - 0.12) * scale)
+                let path = Path(roundedRect: bounds, cornerRadius: scale * 0.17)
+                let color = key.protected ? other : accent
+                let intensity = key.protected ? 0.70 : 0.18 + 0.50 * (1 - key.x / 23)
+                context.fill(path, with: .color(color.opacity(intensity)))
+                context.stroke(path, with: .color(color.opacity(0.35)), lineWidth: 0.5)
             }
-            Spacer(minLength: 0)
-        }.padding(17).frame(maxWidth: .infinity).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
-    }
-    private func overviewValue(_ title:String, value:String, color:Color) -> some View {
-        VStack(alignment:.leading,spacing:6) {
-            Text(title).font(.system(size:12)).foregroundStyle(.secondary)
-            Text(value).font(.system(size:28,weight:.semibold,design:.rounded)).monospacedDigit().foregroundStyle(color)
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
-    private var quotaSummary: some View {
-        HStack(spacing: 23) {
-            if let quota = model.snapshot.primary ?? model.snapshot.windows.first {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text(quota.label).font(.headline)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(quota.remaining, specifier: "%.0f")").font(.system(size: 47, weight: .semibold, design: .rounded)).monospacedDigit()
-                        Text("% 剩余").font(.callout).foregroundStyle(.secondary)
-                    }.foregroundStyle(model.snapshot.stale ? Color.secondary : pulseMint)
-                    Text(model.snapshot.stale ? "历史数据 · 等待更新" : "最近采样 \(workbenchDate(model.snapshot.quotaAt))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.frame(minWidth: 175, alignment: .leading)
-                Sparkline(points: quota.history).frame(maxWidth: .infinity).frame(height: 78)
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("额度尚不可用").font(.title2.weight(.semibold))
-                    Text("登录 Codex 后等待首次采样。任务与设备仍可分别查看。")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button("查看额度") { model.route = .quota }
-                .buttonStyle(.bordered).controlSize(.large)
-        }.padding(24).frame(minHeight: 146).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-private struct WorkbenchTaskFreshness: View {
-    let snapshot: PulseSnapshot
-    var body: some View {
-        if let error = snapshot.taskError {
-            WorkbenchNotice(message: "任务更新失败：\(error)。下方如有记录，为最近一次已采集状态。", symbol: "exclamationmark.triangle")
-        } else if snapshot.generatedAt <= 0 || Date().timeIntervalSince1970 - snapshot.generatedAt > 30 {
-            WorkbenchNotice(message: "任务数据尚未更新；显示的是最近一次采集记录。", symbol: "clock")
-        }
-    }
-}
-
-private struct WorkbenchTaskBadge: View {
-    let task: PulseTask
-    private var color: Color {
-        task.status == "active" || task.status == "completed" ? pulseMint : task.status == "failed" ? .red : .orange
-    }
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: task.status == "completed" ? "checkmark.circle.fill" : task.status == "active" ? "circle.fill" : "exclamationmark.circle.fill")
-                .font(.system(size: task.status == "active" ? 7 : 11))
-            Text(task.label).font(.callout)
-        }.foregroundStyle(color).accessibilityElement(children: .combine)
-    }
-}
-
-struct TaskUsageComparison:View {
-    let tasks:[PulseTask]
-    @Binding var selectedID:String?
-    private var comparison:TaskTokenComparison {TaskTokenComparison(tasks:tasks)}
-    var body:some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Label("任务 Token 用量对比",systemImage:"chart.bar.xaxis").font(.headline)
-                PulseInfo(title: "用量对比", message: "显示会话累计 Token；所有条形从零开始，使用相同比例。未提供的用量不会按零计算。")
-                Spacer(minLength:4)
-                Text("\(comparison.knownCount) 项可比较").font(.caption).foregroundStyle(.secondary)
-            }
-            if comparison.missingCount>0 {
-                Text("\(comparison.missingCount) 项用量未提供").font(.caption).foregroundStyle(.secondary)
-            }
-            ScrollView {
-                LazyVStack(spacing:8) {
-                    ForEach(Array(tasks.enumerated()),id:\.element.id) {index,task in
-                        taskRow(task,index:index)
-                    }
-                }
-            }
-        }
-    }
-    private func taskRow(_ task:PulseTask,index:Int)->some View {
-        let selected=selectedID==task.id
-        let title=task.title.isEmpty ? "未命名任务":task.title
-        let tokens=task.comparableTokens.map{$0.formatted()} ?? "未提供"
-        let accessibleTokens=task.comparableTokens.map{String($0)+" tokens"} ?? "用量未提供"
-        return Button {selectedID=task.id} label: {
-            VStack(alignment:.leading,spacing:9) {
-                HStack(alignment:.top,spacing:8) {
-                    Text(String(index+1)).font(.system(size:11,weight:.medium)).monospacedDigit()
-                        .foregroundStyle(.secondary).frame(width:22,alignment:.leading)
-                    Text(title).font(.system(size:12,weight:.medium)).lineLimit(2)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                    Circle().fill(task.color).frame(width:6,height:6).padding(.top,4)
-                }
-                HStack(spacing:10) {
-                    tokenBar(for:task)
-                    Text(tokens).font(.system(size:11,weight:.medium)).monospacedDigit()
-                        .frame(width:112,alignment:.trailing)
-                }
-            }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                .background(selected ? pulseMint.opacity(0.12):Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:10))
-                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? pulseMint.opacity(0.6):.clear,lineWidth:1))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityLabel("\(title)，\(accessibleTokens)，\(task.label)")
-            .accessibilityAddTraits(selected ? .isSelected:[])
-            .help(title+" · "+(task.comparableTokens.map{$0.formatted()+" tokens"} ?? "用量未提供"))
-    }
-    private func tokenBar(for task:PulseTask)->some View {
-        GeometryReader {geometry in
-            Capsule().fill(Color.primary.opacity(0.08))
-            if let fraction=comparison.fraction(for:task) {
-                Capsule().fill(pulseMint.opacity(0.85)).frame(width:geometry.size.width*fraction)
-            }
-        }.frame(height:8).accessibilityHidden(true)
-    }
-}
-
-private struct WorkbenchTaskPage: View {
-    @ObservedObject var model: PulseModel
-    @Binding var selectedID: String?
-    @State private var query = ""
-    @State private var filter: TaskStatusFilter = .all
-    @State private var sort:TaskSortOrder = .activity
-    @State private var showComparison=false
-    private var tasks: [PulseTask] { WorkbenchTasks.filtered(model.snapshot.tasks, query: query, filter: filter, sort:sort) }
-    private var selectedTask: PulseTask? { tasks.first { $0.id == selectedID } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            WorkbenchHeader(title: "任务", info: "显示本机最近 30 个未归档会话。轮次结束表示本次回复结束，不代表任务目标已验收。")
-            WorkbenchTaskFreshness(snapshot: model.snapshot)
-            HStack(alignment: .top, spacing: 22) {
-                VStack(alignment: .leading, spacing: 15) {
-                    Picker("任务状态", selection: $filter) {
-                        ForEach(TaskStatusFilter.allCases) { item in Text(item.title).tag(item) }
-                    }.pickerStyle(.segmented)
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索任务名称或 ID", text: $query).textFieldStyle(.plain)
-                        if !query.isEmpty {
-                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除任务搜索")
-                        }
-                    }.padding(10).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-                    HStack(spacing:12) {
-                        Picker("任务排序",selection:$sort) {
-                            ForEach(TaskSortOrder.allCases) {Text($0.title).tag($0)}
-                        }.labelsHidden().accessibilityLabel("任务排序")
-                        Spacer(minLength:0)
-                        Picker("任务展示方式",selection:$showComparison) {
-                            Text("列表").tag(false)
-                            Text("用量对比").tag(true)
-                        }.pickerStyle(.segmented).labelsHidden().frame(width:160).accessibilityLabel("任务展示方式")
-                    }
-                    if !showComparison {
-                        HStack {
-                            Text("任务名称"); Spacer(); Text("状态").frame(width:86,alignment:.leading)
-                        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,11)
-                    }
-                    if tasks.isEmpty {
-                        WorkbenchEmptyState(title: model.snapshot.tasks.isEmpty ? "还没有任务记录" : "没有匹配的任务", detail: model.snapshot.tasks.isEmpty ? "任务开始后会在这里显示。本页只读取会话元数据。" : "尝试其他关键词或状态筛选。", symbol: "list.bullet.rectangle")
-                        if !query.isEmpty || filter != .all {
-                            Button("清除筛选") { query = ""; filter = .all }.frame(maxWidth: .infinity)
-                        }
-                        Spacer()
-                    } else if showComparison {
-                        TaskUsageComparison(tasks:tasks,selectedID:$selectedID)
-                    } else {
-                        List(selection: $selectedID) {
-                            ForEach(tasks) { task in
-                                HStack(alignment: .center, spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        Text(task.title.isEmpty ? "未命名任务" : task.title).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                                        Text(task.usageSummary).font(.caption).foregroundStyle(.secondary)
-                                        Text("更新于 \(workbenchDate(task.at))").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 4)
-                                    WorkbenchTaskBadge(task: task).frame(width: 86, alignment: .leading)
-                                }.padding(.vertical, 8).tag(task.id)
-                            }
-                        }.listStyle(.plain).scrollContentBackground(.hidden)
-                    }
-                    HStack {
-                        Text("\(tasks.count) 个会话"); Spacer()
-                    }.font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity)
-                Divider()
-                taskDetail.id(selectedTask.map{$0.id+$0.title}).frame(width: 250, alignment: .topLeading)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.padding(28)
-            .onAppear { reconcileSelection() }
-            .onChange(of: tasks.map(\.id)) { _, _ in reconcileSelection() }
-    }
-    private func reconcileSelection() {
-        if !tasks.contains(where: { $0.id == selectedID }) { selectedID = tasks.first?.id }
-    }
-    @ViewBuilder private var taskDetail: some View {
-        if let task = selectedTask {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
-                    Text(task.title.isEmpty ? "未命名任务" : task.title).font(.title2.weight(.semibold)).textSelection(.enabled)
-                    WorkbenchTaskBadge(task: task)
-                    Button { model.openTask(task) } label: {
-                        Label("在 Codex 中打开", systemImage: "arrow.up.right.square").frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(WorkbenchTasks.taskURL(for: task) == nil)
-                    if WorkbenchTasks.taskURL(for: task) == nil {
-                        Text("缺少可用的会话标识，无法直接打开。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Divider()
-                    HStack {
-                        Text("会话用量").font(.headline)
-                        PulseInfo(title: "会话用量", message: "Token 为此会话累计用量，含重复输入及缓存输入；任务 Credit 无法由 Token 或账号余额变化准确换算。")
-                    }
-                    detailLine("累计 Token", value: task.tokensUsed.map { $0.formatted() } ?? "未提供")
-                    detailLine("输入 Token", value: task.inputTokens.map { $0.formatted() } ?? "未提供")
-                    detailLine("输出 Token", value: task.outputTokens.map { $0.formatted() } ?? "未提供")
-                    detailLine("缓存输入", value: task.cachedInputTokens.map { $0.formatted() } ?? "未提供")
-                    detailLine("消耗 Credit", value: "服务未提供")
-                    Divider()
-                    detailLine("最近活动", value: workbenchDate(task.at, includeYear: true))
-                    DisclosureGroup("会话 ID") {
-                        Text(task.id).font(.system(.caption, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: "sidebar.right").font(.title2).foregroundStyle(.secondary)
-                Text("选择一个任务").font(.headline)
-                Spacer()
-            }
-        }
-    }
-    private func detailLine(_ title: String, value: String) -> some View {
-        HStack(alignment: .top) { Text(title).foregroundStyle(.secondary); Spacer(); Text(value).multilineTextAlignment(.trailing) }.font(.callout)
-    }
-}
-
-private struct WorkbenchQuotaPage: View {
-    @ObservedObject var model: PulseModel
-    var body: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack {
-                        WorkbenchHeader(title: "额度与用量")
-                        Button {model.requestQuotaRefresh()} label: {Label("刷新额度",systemImage:"arrow.clockwise")}
-                            .buttonStyle(.bordered)
-                            .disabled(!model.running || model.resetBusy || Date().timeIntervalSince1970-model.quotaRefreshRequestedAt<5)
-                    }
-                    if let error = model.snapshot.quotaError {
-                        WorkbenchNotice(message: "额度更新失败：\(error)", symbol: "exclamationmark.triangle")
-                    } else if model.snapshot.stale {
-                        WorkbenchNotice(message: "额度数据已过期。下方保留最近一次采样，不能代表当前剩余额度。", symbol: "clock")
-                    }
-                    if model.snapshot.windows.isEmpty {
-                        WorkbenchEmptyState(title: "等待额度数据", detail: "登录 Codex 后等待采样。", symbol: "chart.xyaxis.line")
-                    } else if model.snapshot.windows.count == 1, let quota = model.snapshot.windows.first {
-                        quotaCard(quota, expanded: true)
-                    } else {
-                        // Never reserve empty adaptive columns. At compact widths each window gets a complete row.
-                        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 18), count: geometry.size.width >= 740 ? 2 : 1)
-                        LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(model.snapshot.windows) { quota in quotaCard(quota, expanded: false) }
-                        }
-                    }
-                    HStack {
-                        Label("最近采样", systemImage: "clock").foregroundStyle(.secondary)
-                        Text(workbenchDate(model.snapshot.quotaAt, includeYear: true))
-                        Spacer()
-                        if let credits = model.snapshot.resetCredits { Text("重置券 \(credits) 张").foregroundStyle(.secondary) }
-                    }.font(.callout)
-                    QuotaResetCard(model:model)
-                    AccountUsageHistory(snapshot:model.snapshot)
-                    UsageTimelineView(snapshot:model.snapshot)
-                    let resets = Array(model.snapshot.events.filter { $0.kind == "reset" }.suffix(5).reversed())
-                    if !resets.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text("已观察到的额度重置").font(.headline)
-                            ForEach(Array(resets.enumerated()), id: \.offset) { _, event in
-                                HStack { Text(event.message); Spacer(); Text(workbenchDate(event.at)).foregroundStyle(.secondary) }.font(.callout)
-                            }
-                        }.padding(20).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
-            }
-        }
-    }
-    private func quotaCard(_ quota: QuotaWindow, expanded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: expanded ? 22 : 18) {
-            HStack(alignment: .center, spacing: 22) {
-                if expanded {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(quota.label).font(.title3.weight(.semibold))
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text("\(quota.remaining, specifier: "%.0f")%")
-                                .font(.system(size: 49, weight: .semibold, design: .rounded)).monospacedDigit()
-                                .foregroundStyle(model.snapshot.stale ? Color.secondary : pulseMint)
-                            Text("剩余").font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 9) {
-                        Text(quota.name).font(.headline)
-                        Text("已使用 \(quota.used, specifier: "%.1f")%")
-                            .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                        Label(model.snapshot.stale ? "历史采样" : "最新采样", systemImage: model.snapshot.stale ? "clock" : "checkmark.circle")
-                            .font(.caption).foregroundStyle(model.snapshot.stale ? Color.secondary : pulseMint)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(quota.label).font(.title3.weight(.semibold))
-                        Text(quota.name).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    VStack(alignment:.trailing,spacing:4) {
-                        Text("\(quota.remaining, specifier: "%.0f")%")
-                            .font(.system(size:32,weight:.semibold,design:.rounded)).monospacedDigit()
-                            .foregroundStyle(model.snapshot.stale ? Color.secondary:pulseMint)
-                        Text(model.snapshot.stale ? "历史剩余":"剩余").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("近一小时额度趋势").font(.headline)
-                    PulseInfo(title: "额度趋势", message: "趋势来自本机采样；预计重置时间由服务返回，实际变化以之后采样为准。近期消耗速度与耗尽时间均为估算。")
-                    Spacer()
-                    Text("\(quota.history.count) 个采样点").font(.caption).foregroundStyle(.secondary)
-                }
-                Sparkline(points: quota.history).frame(height: expanded ? 240 : 150)
-                if let first = quota.history.first, let last = quota.history.last, quota.history.count > 1 {
-                    HStack { Text(workbenchDate(first.at)); Spacer(); Text(workbenchDate(last.at)) }
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Divider()
-            if expanded {
-                HStack(alignment: .top, spacing: 22) {
-                    quotaDetail("预计重置", value: quota.reset.map { workbenchDate($0) } ?? "未提供", symbol: "arrow.clockwise")
-                    quotaDetail("近期消耗速度", value: burnRateText(quota), symbol: "speedometer")
-                    quotaDetail("预计耗尽", value: exhaustionText(quota), symbol: "hourglass")
-                }
-            } else {
-                VStack(spacing: 10) {
-                    HStack { Text("预计重置").foregroundStyle(.secondary); Spacer(); Text(quota.reset.map { workbenchDate($0) } ?? "未提供") }
-                    HStack { Text("近期消耗速度").foregroundStyle(.secondary); Spacer(); Text(burnRateText(quota)) }
-                    HStack { Text("预计耗尽").foregroundStyle(.secondary); Spacer(); Text(exhaustionText(quota)) }
-                }.font(.callout)
-            }
-        }.padding(expanded ? 24 : 21).frame(maxWidth: .infinity, alignment: .leading)
-            .background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
-    }
-    private func quotaDetail(_ title: String, value: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 15, weight: .medium)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func burnRateText(_ quota: QuotaWindow) -> String {
-        guard !model.snapshot.stale else { return "数据待更新" }
-        guard quota.history.count >= 2, let rate = quota.burnRate, rate.isFinite, rate >= 0 else { return "暂不可估算" }
-        return String(format: "%.1f 百分点 / 小时", rate)
-    }
-    private func exhaustionText(_ quota: QuotaWindow) -> String {
-        guard !model.snapshot.stale else { return "数据待更新" }
-        guard quota.history.count >= 2, let hours = quota.hoursLeft, hours.isFinite, hours >= 0 else { return "暂不可估算" }
-        return String(format: "约 %.1f 小时后", hours)
+        }.aspectRatio(24.8 / 6.5, contentMode: .fit)
+            .padding(11).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityHidden(true)
     }
 }
 
@@ -627,26 +283,35 @@ private struct WorkbenchDevicesPage: View {
             HStack(alignment: .top) {
                 WorkbenchHeader(title: "设备", info: "一次联动一台键盘。可发现不代表可控制，仅已验证型号、连接方式和布局可启用联动。")
                 if !inventory.devices.isEmpty {
-                    Button { model.rescanDevices() } label: { Label("查找设备", systemImage: "arrow.clockwise") }
-                        .buttonStyle(.bordered).controlSize(.large)
+                    scanButton.buttonStyle(.bordered).controlSize(.large)
                 }
             }
-            if inventory.isStale() {
+            if !model.running {
+                HStack {
+                    Label("监控暂停，无法查找设备。", systemImage: "pause.circle").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("启动监控") { model.start() }
+                }.workbenchCard(inset: 14)
+            } else if inventory.isStale() && !inventory.devices.isEmpty {
                 WorkbenchNotice(message: "设备列表尚未刷新。请查找设备，连接与接管状态以新发现结果为准。", symbol: "clock")
-            } else if inventory.status != "ready" {
+            } else if inventory.status != "ready" && inventory.at > 0 {
                 WorkbenchNotice(message: inventory.message, symbol: "exclamationmark.triangle")
             }
             if let selected = model.selectedDeviceKey, !inventory.devices.contains(where: { $0.key == selected }) {
                 WorkbenchNotice(message: "所选设备暂不可用，已保留选择。重新连接后可恢复；不会自动切换到另一台键盘。", symbol: "keyboard")
             }
+            if let message = model.deviceScanNotice {
+                Text(message).font(.callout).foregroundStyle(.secondary).accessibilityLabel("查找设备，" + message)
+            }
             if inventory.devices.isEmpty {
                 noDevices
             } else {
                 HStack(alignment: .top, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("发现的设备（\(inventory.devices.count)）").font(.caption).foregroundStyle(.secondary)
-                        ForEach(inventory.devices) { device in deviceRow(device) }
-                        Spacer()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("发现的设备（\(inventory.devices.count)）").font(.caption).foregroundStyle(.secondary)
+                            ForEach(inventory.devices) { device in deviceRow(device) }
+                        }
                     }.frame(width: 205)
                     Divider()
                     if let device = inspected { deviceDetail(device).frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -654,27 +319,44 @@ private struct WorkbenchDevicesPage: View {
             }
         }.padding(28)
     }
+    private var scanButton: some View {
+        Button { model.rescanDevices() } label: {
+            Label(model.deviceScanAt == nil ? "查找设备" : "正在查找…", systemImage: "arrow.clockwise")
+        }.disabled(!model.running || model.deviceScanAt != nil)
+    }
+
     private var noDevices: some View {
         VStack(spacing: 18) {
-            WorkbenchEmptyState(title: "还没有发现键盘", detail: "连接兼容键盘并打开 Logitech G HUB。", symbol: "keyboard")
-            Button { model.rescanDevices() } label: { Label("查找设备", systemImage: "arrow.clockwise") }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-            Spacer()
+            Spacer(minLength: 0)
+            VStack(spacing: 15) {
+                KeyboardIllustration().frame(maxWidth: 386).padding(.bottom, 8)
+                Text("还没有发现键盘").font(.title2.weight(.semibold))
+                Text("连接兼容键盘并打开 Logitech G HUB。")
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    scanButton.buttonStyle(.borderedProminent)
+                    Button("离线设计灯效") { model.route = .studio }.buttonStyle(.bordered)
+                }.controlSize(.large)
+            }.frame(maxWidth: .infinity).padding(.vertical, 28)
+                .workbenchCard(accent: model.desktopPreferences.style.accent)
+                .frame(maxWidth: 610)
+            Spacer(minLength: 12)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+
     private func deviceRow(_ device: KeyboardDevice) -> some View {
         Button { inspectedID = device.id } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "keyboard").font(.title3).foregroundStyle(device.isVerified ? pulseMint : Color.secondary)
+                Image(systemName: "keyboard").font(.title3).foregroundStyle(device.isVerified ? model.desktopPreferences.style.accent : Color.secondary)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(device.name).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     Text(device.connection).font(.caption).foregroundStyle(.secondary)
-                    Text(device.supportLabel).font(.caption).foregroundStyle(device.isVerified ? pulseMint : Color.secondary)
+                    Text(device.supportLabel).font(.caption).foregroundStyle(device.isVerified ? model.desktopPreferences.style.accent : Color.secondary)
                     if model.selectedDeviceKey == device.key { Text("已选择").font(.caption2).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(inspected?.id == device.id ? pulseMint.opacity(0.12) : workbenchSurface, in: RoundedRectangle(cornerRadius: 9))
+                .background(inspected?.id == device.id ? model.desktopPreferences.style.accent.opacity(0.12) : workbenchSurface, in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).accessibilityAddTraits(inspected?.id == device.id ? .isSelected : [])
     }
     private func deviceDetail(_ device: KeyboardDevice) -> some View {
@@ -686,26 +368,26 @@ private struct WorkbenchDevicesPage: View {
                 }
                 HStack(spacing: 12) {
                     Label(device.supportLabel, systemImage: device.isVerified ? "checkmark.seal.fill" : "info.circle")
-                        .foregroundStyle(device.isVerified ? pulseMint : Color.secondary)
-                    if !inventory.isStale() { Text(["ACTIVE": "设备在线", "INACTIVE": "设备离线", "UNKNOWN": "连接待确认"][device.state] ?? "连接待确认").foregroundStyle(.secondary) }
+                        .foregroundStyle(device.isVerified ? model.desktopPreferences.style.accent : Color.secondary)
+                    if model.running && !inventory.isStale() { Text(["ACTIVE": "设备在线", "INACTIVE": "设备离线", "UNKNOWN": "连接待确认"][device.state] ?? "连接待确认").foregroundStyle(.secondary) }
                 }.font(.callout)
-                Image(systemName: "keyboard").resizable().scaledToFit().foregroundStyle(pulseMint.opacity(0.8))
-                    .frame(maxWidth: .infinity).frame(height: 110).padding(.vertical, 14)
-                    .accessibilityHidden(true)
+                if device.isVerified && device.layoutId != nil {
+                    KeyboardIllustration().frame(maxWidth: 420).padding(.vertical, 10)
+                }
                 Text(device.reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if device.isVerified, !device.capabilities.isEmpty {
                     Divider()
                     Text("适配能力").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 12) {
                         ForEach(device.capabilities, id: \.self) { capability in
-                            Label(capabilityLabel(capability), systemImage: "checkmark.circle").font(.callout).foregroundStyle(pulseMint)
+                            Label(capabilityLabel(capability), systemImage: "checkmark.circle").font(.callout).foregroundStyle(model.desktopPreferences.style.accent)
                         }
                     }
                 }
                 Divider()
                 if model.selectedDeviceKey == device.key {
-                    Label("已选择此设备", systemImage: "checkmark.circle.fill").foregroundStyle(pulseMint)
-                    Text(inventory.isStale() ? "等待刷新设备状态" : (model.snapshot.keyboard.status == "error" || (model.lighting && model.snapshot.keyboard.status == "stale")) ? model.snapshot.keyboard.message : inventory.activeKey == device.key ? model.snapshot.keyboard.message : "选择已保存 · \(model.lighting ? "等待联动接管" : "灯光尚未开启")")
+                    Label("已选择此设备", systemImage: "checkmark.circle.fill").foregroundStyle(model.desktopPreferences.style.accent)
+                    Text(!model.running || inventory.isStale() ? "等待刷新设备状态" : (model.snapshot.keyboard.status == "error" || (model.lighting && model.snapshot.keyboard.status == "stale")) ? model.snapshot.keyboard.message : inventory.activeKey == device.key ? model.snapshot.keyboard.message : "选择已保存 · \(model.lighting ? "等待联动接管" : "灯光尚未开启")")
                         .font(.callout).foregroundStyle(.secondary)
                     HStack {
                         Button("配置联动") { model.route = .rules }.buttonStyle(.borderedProminent)
@@ -713,7 +395,7 @@ private struct WorkbenchDevicesPage: View {
                     }.controlSize(.large)
                 } else {
                     Button("选择此设备") { model.selectDevice(device) }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!device.selectable || !device.isVerified || inventory.isStale() || inventory.status != "ready")
+                        .disabled(!model.running || !device.selectable || !device.isVerified || inventory.isStale() || inventory.status != "ready")
                     Text("切换时先释放当前设备，再尝试接管所选设备。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -736,12 +418,12 @@ private struct WorkbenchDeviceContext: View {
     }
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "keyboard").foregroundStyle(pulseMint)
+            Image(systemName: "keyboard").foregroundStyle(model.desktopPreferences.style.accent)
             Text(model.selectedDevice?.name ?? (model.selectedDeviceKey != nil ? "所选设备暂不可用" : "尚未选择设备")).font(.callout.weight(.medium))
             Text(status)
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button("设备管理") { model.route = .devices }.buttonStyle(.plain).foregroundStyle(pulseMint)
+            Button("设备管理") { model.route = .devices }.buttonStyle(.plain).foregroundStyle(model.desktopPreferences.style.accent)
         }.padding(12).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 9))
     }
 }
@@ -792,7 +474,7 @@ private struct WorkbenchRulesPage: View {
     }
 }
 
-private func workbenchDate(_ timestamp: Double, includeYear: Bool = false) -> String {
+func workbenchDate(_ timestamp: Double, includeYear: Bool = false) -> String {
     guard timestamp.isFinite, timestamp > 0 else { return "尚未更新" }
     let date = Date(timeIntervalSince1970: timestamp)
     if includeYear { return date.formatted(.dateTime.locale(Locale(identifier:"zh_CN")).year().month().day().hour().minute()) }

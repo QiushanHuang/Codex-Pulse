@@ -17,6 +17,7 @@ SUITES = {
     'AmbientCatalog': ['AmbientCatalog'],
     'AmbientJavaScript': [],
     'Configuration': ['PulseConfiguration'],
+    'PulseStyle': ['PulseStyle', 'DesktopPresentation', 'PulseConfiguration'],
     'DesktopPresentation': ['DesktopPresentation', 'PulseConfiguration'],
     'Diagram': ['Shared', 'LightingDiagram'],
     'InputMonitorState': ['InputMonitorState'],
@@ -24,7 +25,7 @@ SUITES = {
     'MenuBar': ['MenuBar'],
     'PresetPagination': ['PresetPagination'],
     'StickyPresentation': ['Shared', 'StickyPresentation'],
-    'StickyWindow': ['Shared', 'StickyWindowSupport', 'PulseConfiguration'],
+    'StickyWindow': ['Shared', 'StickyWindowSupport', 'DesktopGlass', 'PulseConfiguration'],
     'UsagePresentation': ['Shared'],
     'RingText': ['Shared'],
     'PeriodUsage': ['Shared'],
@@ -44,7 +45,9 @@ def main():
     for name in selected:
         sources = SUITES[name]
         if 'Shared' in sources:
-            sources = list(dict.fromkeys(sources + ['DesktopPresentation', 'UsageAnalytics']))
+            sources = list(dict.fromkeys(sources + ['DesktopPresentation', 'WorkbenchCards', 'UsageAnalytics']))
+        if 'DesktopPresentation' in sources or 'PulseConfiguration' in sources:
+            sources = list(dict.fromkeys(sources + ['DesktopPresentation', 'PulseStyle']))
         executable = OUT / name
         # Keep optimized code paths while preserving assertion messages in CI.
         command = ['xcrun', 'swiftc', '-parse-as-library', '-O', '-assert-config', 'Debug', '-sdk', sdk]

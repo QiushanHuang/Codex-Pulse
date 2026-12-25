@@ -4,6 +4,7 @@ import Foundation
 enum WorkbenchRoute: String, CaseIterable, Identifiable {
     case overview, tasks, quota, devices, rules, studio
     var id: String { rawValue }
+    var shortcut: String { String((Self.allCases.firstIndex(of: self) ?? 0) + 1) }
     var title: String {
         switch self {
         case .overview: return "总览"
@@ -38,6 +39,15 @@ enum TaskStatusFilter: String, CaseIterable, Identifiable {
     case all, active, attention, completed
     var id: String { rawValue }
     var title: String { self == .all ? "全部" : self == .active ? "运行中" : self == .attention ? "需要关注" : "轮次结束" }
+
+    func matches(_ task: PulseTask) -> Bool {
+        switch self {
+        case .all: return true
+        case .active: return task.status == "active" || task.isRunning == true
+        case .attention: return task.status != "active" && task.status != "completed"
+        case .completed: return task.status == "completed"
+        }
+    }
 }
 
 enum TaskSortOrder:String,CaseIterable,Identifiable {
@@ -53,10 +63,15 @@ enum TaskSortOrder:String,CaseIterable,Identifiable {
 }
 
 struct TaskTokenComparison {
-    let tasks:[PulseTask]
-    var maximum:Int? {tasks.compactMap(\.comparableTokens).max()}
-    var knownCount:Int {tasks.filter{$0.comparableTokens != nil}.count}
-    var missingCount:Int {tasks.count-knownCount}
+    let maximum: Int?
+    let knownCount: Int
+    let missingCount: Int
+    init(tasks: [PulseTask]) {
+        let totals = tasks.compactMap(\.comparableTokens)
+        maximum = totals.max()
+        knownCount = totals.count
+        missingCount = tasks.count - totals.count
+    }
     func fraction(for task:PulseTask)->Double? {
         guard let tokens=task.comparableTokens,let maximum else {return nil}
         return maximum>0 ? min(1,Double(tokens)/Double(maximum)):0
@@ -64,20 +79,27 @@ struct TaskTokenComparison {
 }
 
 enum WorkbenchTasks {
-    static func filtered(_ tasks: [PulseTask], query: String = "", filter: TaskStatusFilter = .all, sort:TaskSortOrder = .activity) -> [PulseTask] {
+    static func overview(_ tasks: [PulseTask]) -> [PulseTask] {
+        func priority(_ task: PulseTask) -> Int {
+            if task.status == "waiting_input" || task.status == "waiting_approval" { return 0 }
+            if TaskStatusFilter.attention.matches(task) { return 1 }
+            return task.status == "active" ? 2 : 3
+        }
+        return tasks.sorted { (priority($0), -$0.at, $0.id) < (priority($1), -$1.at, $1.id) }
+    }
+
+    static func matching(_ tasks: [PulseTask], query: String) -> [PulseTask] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func priority(_ task: PulseTask) -> Int { task.status == "active" ? 0 : task.status == "completed" ? 2 : 1 }
-        return tasks.filter { task in
-            let matchesQuery = needle.isEmpty || task.title.localizedCaseInsensitiveContains(needle) || task.id.localizedCaseInsensitiveContains(needle)
-            let matchesStatus: Bool
-            switch filter {
-            case .all: matchesStatus = true
-            case .active: matchesStatus = task.status == "active" || task.isRunning == true
-            case .attention: matchesStatus = task.status != "active" && task.status != "completed"
-            case .completed: matchesStatus = task.status == "completed"
-            }
-            return matchesQuery && matchesStatus
-        }.sorted { lhs, rhs in
+        guard !needle.isEmpty else { return tasks }
+        return tasks.filter { $0.title.localizedCaseInsensitiveContains(needle) || $0.id.localizedCaseInsensitiveContains(needle) }
+    }
+
+    static func filtered(_ tasks: [PulseTask], query: String = "", filter: TaskStatusFilter = .all, sort:TaskSortOrder = .activity) -> [PulseTask] {
+        func priority(_ task: PulseTask) -> Int {
+            if task.status == "waiting_input" || task.status == "waiting_approval" { return 0 }
+            return task.status == "active" ? 1 : task.status == "completed" ? 3 : 2
+        }
+        return matching(tasks, query: query).filter(filter.matches).sorted { lhs, rhs in
             if sort == .activity {
                 if priority(lhs) != priority(rhs) { return priority(lhs) < priority(rhs) }
             } else {
@@ -90,9 +112,70 @@ enum WorkbenchTasks {
         }
     }
     static func taskURL(for task: PulseTask) -> URL? {
-        guard task.id.range(of: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", options: .regularExpression) != nil,
-              UUID(uuidString: task.id) != nil else { return nil }
+        guard let uuid = UUID(uuidString: task.id), uuid.uuidString.lowercased() == task.id.lowercased() else { return nil }
         return URL(string: "codex://threads/\(task.id)")
+    }
+}
+
+struct TaskNavigationRequest: Identifiable, Equatable {
+    let id = UUID()
+    let filter: TaskStatusFilter
+    let selectedID: String?
+    let search: Bool
+}
+
+struct WorkbenchTaskBrowser {
+    var query = ""
+    var filter: TaskStatusFilter = .all
+    var selectedID: String?
+    var comparing = false
+    private var listOrder: TaskSortOrder = .activity
+    private var comparisonOrder: TaskSortOrder = .tokensDescending
+
+    var order: TaskSortOrder {
+        get { comparing ? comparisonOrder : listOrder }
+        set {
+            if comparing { comparisonOrder = newValue } else { listOrder = newValue }
+        }
+    }
+
+    func results(in tasks: [PulseTask]) -> [PulseTask] {
+        WorkbenchTasks.filtered(tasks, query: query, filter: filter, sort: order)
+    }
+
+    mutating func open(_ filter: TaskStatusFilter, selecting id: String? = nil) {
+        query = ""
+        self.filter = filter
+        comparing = false
+        selectedID = id
+    }
+
+    mutating func clearSearch() {
+        query = ""
+    }
+
+    func counts(in tasks: [PulseTask]) -> [TaskStatusFilter: Int] {
+        let candidates = WorkbenchTasks.matching(tasks, query: query)
+        return Dictionary(uniqueKeysWithValues: TaskStatusFilter.allCases.map { filter in
+            (filter, candidates.filter(filter.matches).count)
+        })
+    }
+
+    mutating func reconcile(with visible: [PulseTask]) {
+        if !visible.contains(where: { $0.id == selectedID }) { selectedID = visible.first?.id }
+    }
+}
+
+enum WorkbenchQuotaSection: String, CaseIterable, Identifiable {
+    case windows = "额度窗口", account = "账号 Token", history = "时段分析"
+    var id: Self { self }
+}
+
+extension PulseSnapshot {
+    var hasWorkbenchTaskSample: Bool { generatedAt > 0 && (taskError == nil || !tasks.isEmpty) }
+
+    func workbenchWindow(selectedID: String?) -> QuotaWindow? {
+        windows.first { $0.id == selectedID } ?? primary ?? windows.first
     }
 }
 

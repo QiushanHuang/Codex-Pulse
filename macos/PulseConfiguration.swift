@@ -128,3 +128,26 @@ struct PulseConfigurationStore {
         }
     }
 }
+
+extension PulseConfigurationStore {
+    func saveLook(_ look: SavedLook, replacing id: String?) throws -> [String: Any] {
+        try locked {
+            var config = try read()
+            var values = config["savedLooks"] as? [[String:Any]] ?? []
+            if config["savedLooks"] != nil && !(config["savedLooks"] is [[String:Any]]) { throw Failure.invalid }
+            let looks = SavedLook.read(values)
+            guard looks.count == values.count, !look.name.isEmpty else { throw Failure.invalid }
+            guard !looks.contains(where: { $0.id != id && $0.name == look.name }) else { throw LookSaveError.duplicate }
+            if let id {
+                guard let index = looks.firstIndex(where: { $0.id == id }), id == look.id else { throw LookSaveError.changed }
+                values[index] = look.dictionary
+            } else {
+                guard values.count < SavedLook.limit else { throw LookSaveError.full }
+                values.append(look.dictionary)
+            }
+            config["savedLooks"] = values
+            try write(config)
+            return config
+        }
+    }
+}

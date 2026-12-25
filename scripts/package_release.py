@@ -116,6 +116,7 @@ def main():
     # Preserve relative links in the offline documentation.
     for name in ('docs/user-guide.md', 'docs/troubleshooting.md', 'docs/building.md',
                  'docs/usage-history.md', 'docs/task-reminders.md', 'docs/quota-mobile-notifications.md', 'CONTRIBUTING.md',
+                 'docs/appearance-and-performance.md', 'docs/releases/unreleased.md',
                  f'docs/releases/v{VERSION}.md', 'docs/releases/release-validation.md'):
         destination = docs / name
         destination.parent.mkdir(parents=True, exist_ok=True)

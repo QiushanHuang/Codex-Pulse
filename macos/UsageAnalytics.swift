@@ -1,8 +1,108 @@
 import Foundation
 import SwiftUI
+import Charts
 
-struct UsageDay:Codable {let date:String;let tokens:Int}
-struct AccountUsage:Codable {let days:[UsageDay];let lifetimeTokens:Int?}
+struct UsageDay:Codable,Equatable {let date:String;let tokens:Int}
+struct AccountUsage:Codable,Equatable {let days:[UsageDay];let lifetimeTokens:Int?}
+
+enum SidebarTokenPeriod: String, CaseIterable, Identifiable {
+    case today, month, total
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .today: return "今日"
+        case .month: return "本月"
+        case .total: return "累计"
+        }
+    }
+}
+
+/// Only generate keys for real local calendar days. This avoids a full
+/// DateFormatter parse/round-trip per service record, and rejects malformed
+/// or out-of-range dates without relying on lenient normalization.
+struct UsageDayIndex {
+    private var entries: [String: Int] = [:]
+    private var duplicates: Set<String> = []
+    let calendar: Calendar
+    let today: Date
+
+    init(usage: AccountUsage?, now: Date, calendar input: Calendar) {
+        var iso = Calendar(identifier: .iso8601)
+        iso.timeZone = input.timeZone
+        iso.firstWeekday = 2
+        iso.minimumDaysInFirstWeek = 4
+        calendar = iso
+        today = iso.startOfDay(for: now)
+        entries.reserveCapacity(usage?.days.count ?? 0)
+        for day in usage?.days ?? [] where day.tokens >= 0 {
+            if entries.updateValue(day.tokens, forKey: day.date) != nil { duplicates.insert(day.date) }
+        }
+    }
+
+    private func key(_ date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
+        return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
+    }
+
+    func range(from start: Date, days: Int, countDuplicates: Bool = true) -> UsagePeriodRow {
+        var valid = true, total = 0, reported = 0
+        let first = key(start)
+        var last = first
+        for offset in 0..<days {
+            if offset > 0, let date = calendar.date(byAdding: .day, value: offset, to: start) { last = key(date) }
+            guard let tokens = entries[last] else { continue }
+            if duplicates.contains(last) {
+                valid = false
+                if !countDuplicates { continue }
+            }
+            reported += 1
+            let sum = total.addingReportingOverflow(tokens)
+            valid = valid && !sum.overflow
+            total = sum.partialValue
+        }
+        return UsagePeriodRow(id: first, label: days == 1 ? String(first.suffix(5)) : "\(first.suffix(5))–\(last.suffix(5))",
+                              tokens: reported == 0 || !valid ? nil : total, reportedDays: reported, expectedDays: days)
+    }
+
+    func row(_ period: UsagePeriod, offset: Int = 0) -> UsagePeriodRow {
+        if period == .daily {
+            return range(from: calendar.date(byAdding: .day, value: -offset, to: today) ?? today, days: 1)
+        }
+        let monday = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today
+        let lower = calendar.date(byAdding: .day, value: -offset * 7, to: monday) ?? monday
+        let elapsed = (calendar.dateComponents([.day], from: monday, to: today).day ?? 0) + 1
+        return range(from: lower, days: offset == 0 ? elapsed : 7)
+    }
+}
+
+struct SidebarTokenTotals {
+    private let today: Int?
+    private let month: Int?
+    private let lifetime: Int?
+    let monthReportedDays: Int
+    let monthElapsedDays: Int
+
+    init(usage: AccountUsage?, now: Date = Date(), calendar input: Calendar = .current) {
+        let index = UsageDayIndex(usage: usage, now: now, calendar: input)
+        let start = index.calendar.dateInterval(of: .month, for: index.today)?.start ?? index.today
+        monthElapsedDays = (index.calendar.dateComponents([.day], from: start, to: index.today).day ?? 0) + 1
+        let row = index.range(from: start, days: monthElapsedDays, countDuplicates: false)
+        monthReportedDays = row.reportedDays
+        month = row.tokens
+        today = index.row(.daily).tokens
+        lifetime = usage?.lifetimeTokens.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    func tokens(for period: SidebarTokenPeriod) -> Int? {
+        switch period {
+        case .today: return today
+        case .month: return month
+        case .total: return lifetime
+        }
+    }
+}
+
 struct UsagePeriodRow:Identifiable {
     let id:String
     let label:String
@@ -16,56 +116,36 @@ enum UsagePeriod:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {self == .daily ? "每天":"每周"}
     func rows(usage:AccountUsage?,now:Date=Date(),calendar input:Calendar = .current)->[UsagePeriodRow] {
-        var calendar=Calendar(identifier:.iso8601)
-        calendar.timeZone=input.timeZone;calendar.firstWeekday=2;calendar.minimumDaysInFirstWeek=4
-        let format=DateFormatter();format.calendar=calendar;format.locale=Locale(identifier:"en_US_POSIX")
-        format.timeZone=calendar.timeZone;format.dateFormat="yyyy-MM-dd";format.isLenient=false
-        let today=calendar.startOfDay(for:now)
-        let parsed=(usage?.days ?? []).compactMap {day -> (Date,Int)? in
-            guard day.tokens>=0,let date=format.date(from:day.date),format.string(from:date)==day.date else {return nil}
-            return (date,day.tokens)
-        }
-        let start=self == .daily ? today:calendar.dateInterval(of:.weekOfYear,for:today)!.start
-        return (0..<(self == .daily ? 14:8)).map {offset in
-            let lower=calendar.date(byAdding:.day,value:-(self == .daily ? offset:offset*7),to:start)!
-            let upper=min(today,calendar.date(byAdding:.day,value:self == .daily ? 0:6,to:lower)!)
-            let entries=parsed.filter{$0.0>=lower && $0.0<=upper}
-            var total=0,overflow=false
-            var seen=Set<Date>()
-            for (date,tokens) in entries {
-                if !seen.insert(date).inserted {overflow=true;continue}
-                let sum=total.addingReportingOverflow(tokens);overflow = overflow || sum.overflow;total=sum.partialValue
-            }
-            let key=format.string(from:lower)
-            let label=self == .daily ? String(key.suffix(5)) : "\(key.suffix(5))–\(format.string(from:upper).suffix(5))"
-            return UsagePeriodRow(id:key,label:label,tokens:entries.isEmpty || overflow ? nil:total,
-                                  reportedDays:seen.count,expectedDays:calendar.dateComponents([.day],from:lower,to:upper).day!+1)
-        }
+        let index = UsageDayIndex(usage: usage, now: now, calendar: input)
+        return (0..<(self == .daily ? 14 : 8)).map { index.row(self, offset: $0) }
     }
 }
 
 struct AccountUsageSummary:View {
     let snapshot:PulseSnapshot
     var compact=false
-    private var today:UsagePeriodRow {UsagePeriod.daily.rows(usage:snapshot.usage)[0]}
-    private var week:UsagePeriodRow {UsagePeriod.weekly.rows(usage:snapshot.usage)[0]}
+    var showsFreshness=true
+    var running = true
+    private var stale: Bool { !running || snapshot.usageStale }
     var body:some View {
+        let index = UsageDayIndex(usage: snapshot.usage, now: .now, calendar: .current)
         VStack(alignment:.leading,spacing:5) {
-            if snapshot.usageStale {
+            if showsFreshness && stale {
                 Text("用量待更新").font(.caption).foregroundStyle(.orange)
             }
             HStack(spacing:compact ? 12:24) {
-                metric("今日 Token",row:today)
+                metric("今日 Token",row:index.row(.daily))
                 Divider()
-                metric("本周 Token",row:week)
-            }.opacity(snapshot.usageStale ? 0.65:1)
+                metric("本周 Token",row:index.row(.weekly))
+            }.foregroundStyle(stale ? Color.secondary : Color.primary)
         }.fixedSize(horizontal:false,vertical:true)
-            .help("账号用量来自服务每日记录，本周从周一开始；未返回日期不填零。\(snapshot.usageStale ? "当前为历史采样。":"")")
+            .help("账号用量来自服务每日记录，本周从周一开始；未返回日期不填零。\(stale ? "当前为历史采样。":"")")
     }
     private func metric(_ title:String,row:UsagePeriodRow)->some View {
         VStack(alignment:.leading,spacing:compact ? 3:6) {
             Text(title).font(.system(size:compact ? 10:12)).foregroundStyle(.secondary)
             Text(row.formattedTokens).font(.system(size:compact ? 17:28,weight:.semibold,design:.rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.65)
             if !compact && row.reportedDays < row.expectedDays {
                 Text("已报告 \(row.reportedDays)/\(row.expectedDays) 天").font(.caption).foregroundStyle(.secondary)
             }
@@ -73,48 +153,114 @@ struct AccountUsageSummary:View {
     }
 }
 
-struct AccountUsageHistory:View {
-    let snapshot:PulseSnapshot
-    @State private var period:UsagePeriod = .daily
-    private var rows:[UsagePeriodRow] {period.rows(usage:snapshot.usage)}
-    private var maximum:Double {max(1,Double(rows.compactMap(\.tokens).max() ?? 0))}
-    var body:some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Label("账号 Token 用量",systemImage:"chart.bar.xaxis").font(.headline)
-                PulseInfo(title:"账号 Token 用量",message:"来自服务的每日记录，每 5 分钟刷新。日期保留服务口径；周一至周日汇总，当前周截至今天。未报告日期显示 —，周合计只包含已报告天数。Token 不是 Credit，也不是套餐剩余额度。")
-                Spacer()
-                Picker("统计周期",selection:$period) {
-                    ForEach(UsagePeriod.allCases) {Text($0.title).tag($0)}
-                }.pickerStyle(.segmented).frame(width:180)
-            }
-            AccountUsageSummary(snapshot:snapshot)
-            if let error=snapshot.usageError {Text(error).font(.caption).foregroundStyle(.orange)}
-            else if snapshot.usageStale {Text("用量待更新 · 下方为最近采样").font(.caption).foregroundStyle(.orange)}
-            ForEach(rows) {row in
-                HStack(spacing:14) {
-                    Text(row.label).font(.system(size:12)).monospacedDigit().frame(width:period == .daily ? 46:100,alignment:.leading)
-                    GeometryReader {proxy in
-                        Capsule().fill(Color.primary.opacity(0.06))
-                        if let tokens=row.tokens {
-                            Capsule().fill(pulseMint.opacity(snapshot.usageStale ? 0.4:0.85))
-                                .frame(width:proxy.size.width*Double(tokens)/maximum)
+struct AccountUsageHistory: View {
+    let snapshot: PulseSnapshot
+    var running = true
+    @Environment(\.pulseStyle) private var theme
+    @State private var period: UsagePeriod = .daily
+    @State private var selectedID: String?
+    @State private var showsDetails = false
+
+    var body: some View {
+        let rows = period.rows(usage: snapshot.usage)
+        let selected = rows.first { $0.id == selectedID } ?? rows[0]
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 5) {
+                    Text("账号 Token 用量").font(.headline)
+                    PulseInfo(title: "账号 Token 用量", message: "用量来自服务返回的每日记录。周一至周日合计，仅计入已报告日期。账号 Token 与本机记录的时段增量分别统计。")
+                    Spacer()
+                    if let at = snapshot.usageAt, at > 0 {
+                        Text("采样于 \(Date(timeIntervalSince1970: at), format: .dateTime.month().day().hour().minute())")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let error = snapshot.usageError {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(workbenchAmber)
+                } else if !running || snapshot.usageStale {
+                    Label("用量待更新 · 上次采样", systemImage: "clock").font(.callout).foregroundStyle(workbenchAmber)
+                }
+                AccountUsageSummary(snapshot: snapshot, showsFreshness: false, running: running)
+            }.workbenchCard()
+
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(period == .daily ? "近 14 天" : "近 8 周").font(.title3.weight(.semibold))
+                    Spacer()
+                    Picker("统计周期", selection: $period) {
+                        ForEach(UsagePeriod.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("统计周期")
+                }
+                if rows.contains(where: { $0.tokens != nil }) {
+                    HStack(spacing: 8) {
+                        Text(selected.label).foregroundStyle(.secondary)
+                        Text(selected.tokens.map { "\($0.formatted()) tokens" } ?? "用量未提供").fontWeight(.semibold)
+                        if period == .weekly {
+                            Text("已报告 \(selected.reportedDays)/\(selected.expectedDays) 天").foregroundStyle(.secondary)
                         }
-                    }.frame(height:7).accessibilityHidden(true)
-                    VStack(alignment:.trailing,spacing:2) {
-                        Text(row.formattedTokens).font(.system(size:12,weight:.medium)).monospacedDigit()
-                        if period == .weekly && row.reportedDays<row.expectedDays {
-                            Text("\(row.reportedDays)/\(row.expectedDays) 天").font(.system(size:9)).foregroundStyle(.secondary)
+                    }.font(.callout.monospacedDigit())
+                    periodChart(Array(rows.reversed()), selected: selected)
+                        .frame(height: 165)
+                } else {
+                    Text("这个时段还没有可用的账号记录。").font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 110)
+                }
+                Divider()
+                DisclosureGroup(period == .daily ? "每日明细" : "每周明细", isExpanded: $showsDetails) {
+                    Grid(alignment: .leading, horizontalSpacing: 30, verticalSpacing: 8) {
+                        GridRow {
+                            Text("日期")
+                            Text("已报告天数")
+                            Text("Token").gridColumnAlignment(.trailing)
+                        }.foregroundStyle(.secondary)
+                        ForEach(rows) { row in
+                            GridRow {
+                                Text(row.label)
+                                Text("\(row.reportedDays)/\(row.expectedDays)")
+                                Text(row.tokens.map { $0.formatted() } ?? "—")
+                            }.monospacedDigit()
                         }
-                    }.frame(width:78,alignment:.trailing)
-                }.frame(minHeight:24)
-                    .help(row.tokens.map{"\(row.id) · \($0.formatted()) tokens"} ?? "该日期暂无服务记录")
+                    }.font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+                }
+            }.workbenchCard()
+        }.onChange(of: period) { _, _ in selectedID = nil }
+    }
+
+    private func periodChart(_ rows: [UsagePeriodRow], selected: UsagePeriodRow) -> some View {
+        let tint: Color = !running || snapshot.usageStale ? .secondary : theme.accent
+        return Chart(rows) { row in
+            if let tokens = row.tokens, tokens > 0 {
+                BarMark(x: .value("日期", row.id), y: .value("Token", Double(tokens)), width: .ratio(0.63))
+                    .foregroundStyle(tint.opacity(selected.id == row.id ? 1 : 0.50))
+                    .cornerRadius(3)
+                    .annotation(position: .top, spacing: 2) {
+                        if period == .weekly && row.reportedDays < row.expectedDays {
+                            Text("\(row.reportedDays)/\(row.expectedDays) 天").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+            } else {
+                PointMark(x: .value("日期", row.id), y: .value("Token", 0))
+                    .symbol {
+                        if row.tokens == 0 { Circle().fill(tint).frame(width: 5, height: 5) }
+                        else { Text("—").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .accessibilityValue(row.tokens == 0 ? "0 tokens" : "用量未提供")
             }
-            HStack {
-                Text("最近采样")
-                Spacer()
-                if let at=snapshot.usageAt,at>0 {Text(Date(timeIntervalSince1970:at),style:.time)}
-            }.font(.caption).foregroundStyle(.secondary)
-        }.padding(20).background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:16))
+        }
+        .chartXScale(domain: rows.map(\.id))
+        .chartYScale(domain: 0...max(1, Double(rows.compactMap(\.tokens).max() ?? 0) * 1.08))
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { mark in
+                AxisGridLine()
+                AxisValueLabel() { if let n = mark.as(Double.self) { Text(PulseUsageFormat.compact(n)) } }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: rows.map(\.id)) { mark in
+                AxisValueLabel() { if let key = mark.as(String.self) { Text(String(key.suffix(5))) } }
+            }
+        }
+        .chartXSelection(value: $selectedID)
+        .accessibilityLabel(period == .daily ? "每日账号 Token 用量" : "每周账号 Token 用量")
     }
 }

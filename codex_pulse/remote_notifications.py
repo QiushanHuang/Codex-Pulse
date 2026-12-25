@@ -232,7 +232,11 @@ class RemoteNotifications:
                     manual_id = request_id
             # Preserve the prior deadline while a voucher RPC is unresolved. A failed/no-op
             # reply can still expose a genuine natural reset on the next successful read.
-            baseline_windows = old['windows'] if continuous and awaiting_manual else snapshot['windows']
+            # The notification baseline compares current counters and deadlines.
+            # The chart remains in the snapshot and usage history. Existing rows
+            # including the optional chart still work during a pending reset.
+            baseline_windows = old['windows'] if continuous and awaiting_manual else [
+                {k: v for k, v in window.items() if k != 'history'} for window in snapshot['windows']]
             inventory = old.get('resetInventory') if continuous and awaiting_manual else voucher_inventory(snapshot)
             value = dict(account=account, key=key, windows=baseline_windows, manualID=manual_id,
                          resetInventory=inventory, externalEvidence=external,
@@ -286,13 +290,36 @@ class RemoteNotifications:
 
     def start_worker(self, stop):
         def work():
-            while not stop.wait(5):
-                try:
-                    settings = read_json(self.directory/'config.json').get('quotaNotificationSettings', {})
-                    if isinstance(settings, dict) and self.ready(time.time()):
-                        self.dispatch(settings, time.time())
-                except Exception:
-                    status(self.directory, 'failed', '通知队列暂不可用，请重新启动监控。', time.time())
+            reader = identity = None
+            try:
+                while not stop.wait(5):
+                    try:
+                        if not self.ready(time.time()):
+                            continue
+                        # Read the durable queue on every tick, including other
+                        # processes' writes. Do not hold a transaction while sleeping.
+                        stat = self.path.stat()
+                        current = (stat.st_dev, stat.st_ino)
+                        if current != identity:
+                            if reader is not None:
+                                reader.close()
+                            reader = sqlite3.connect(self.path.absolute().as_uri()+'?mode=ro', uri=True,
+                                                     isolation_level=None, timeout=5)
+                            identity = current
+                        if not reader.execute("SELECT 1 FROM alerts WHERE state IN ('pending','sending') LIMIT 1").fetchone():
+                            continue
+                        # Future retries must still observe cancellation and settings changes now.
+                        settings = read_json(self.directory/'config.json').get('quotaNotificationSettings', {})
+                        if isinstance(settings, dict) and self.ready(time.time()):
+                            self.dispatch(settings, time.time())
+                    except Exception:
+                        if reader is not None:
+                            reader.close()
+                            reader = identity = None
+                        status(self.directory, 'failed', '通知队列暂不可用，请重新启动监控。', time.time())
+            finally:
+                if reader is not None:
+                    reader.close()
         thread = threading.Thread(target=work, daemon=True, name='quota-notifications')
         thread.start()
         return thread

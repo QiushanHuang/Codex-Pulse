@@ -15,7 +15,8 @@ except ImportError:
     from signing_identity import available_identities, load_profile, select_signing_identity, ensure_compatible, pin_identity
 
 ROOT = Path(__file__).resolve().parent.parent
-APP_SOURCES = ['UsageTimelineModel', 'UsageTimeline', 'TaskAlertPolicy', 'SnapshotObserver', 'TaskNotifications', 'QuotaNotificationSettings', 'QuotaResetViews', 'UsageAnalytics', 'ApplicationLifecycle', 'RuntimePaths', 'InputAuthorization', 'AmbientDesignPreview', 'InputMonitorState', 'AmbientCatalog', 'AmbientLighting', 'AmbientLibrary', 'MenuBar', 'LightingDiagram', 'WindowPresentation', 'StickyPresentation', 'DesktopPresentation', 'SidebarViews', 'SidebarController', 'DesktopSurfaceSettings', 'StickyWindowSupport', 'StickyExpansion', 'StickyDashboard', 'PresetPagination', 'PulseConfiguration', 'WorkbenchState', 'WorkbenchViews', 'App']
+APP_SOURCES = ['UsageTimelineModel', 'UsageTimeline', 'TaskAlertPolicy', 'SnapshotObserver', 'TaskNotifications', 'QuotaNotificationSettings', 'QuotaResetViews', 'UsageAnalytics', 'ApplicationLifecycle', 'RuntimePaths', 'InputAuthorization', 'AmbientDesignPreview', 'InputMonitorState', 'AmbientCatalog', 'AmbientLighting', 'AmbientLibrary', 'MenuBar', 'LightingDiagram', 'WindowPresentation', 'StickyPresentation', 'DesktopPresentation', 'SidebarViews', 'SidebarController', 'DesktopSurfaceSettings', 'StickyWindowSupport', 'StickyExpansion', 'StickyDashboard', 'PresetPagination', 'PulseConfiguration',
+               'PulseStyle', 'AppearanceSettings', 'DesktopGlass', 'SidebarQuotaViews', 'SidebarUsageViews', 'WorkbenchState', 'WorkbenchCards', 'WorkbenchOverview', 'WorkbenchTaskPage', 'WorkbenchQuotaPage', 'WorkbenchViews', 'App']
 
 
 def select_python(candidates=None):
@@ -55,6 +56,7 @@ def main():
     parser.add_argument('--reuse-widget', action='store_true', help='Reuse an existing built widget when only the app changes')
     parser.add_argument('--sdk', help='Optional installed macOS SDK path for the app compiler')
     parser.add_argument('--output', help='Build into a separate directory, preserving the previous candidate')
+    parser.add_argument('--antigravity-cli', type=Path, help='Include an existing signed Antigravity CLI in a local build')
     parser.add_argument('--install', action='store_true', help='Back up and replace /Applications/Codex Pulse.app, then verify runtime input status')
     args = parser.parse_args()
     installed = Path('/Applications/Codex Pulse.app')
@@ -90,13 +92,21 @@ def main():
         shutil.copytree(ROOT / directory, resources / 'backend' / directory, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     run(shutil.which('node') or '/usr/local/bin/node', ROOT/'scripts/build_ambient_catalog.mjs', resources/'ambient-catalog.json')
-    common = {'CFBundleDevelopmentRegion':'en', 'CFBundleVersion':'14', 'CFBundleShortVersionString':'2.2.1',
+    cli_configuration = {}
+    if args.antigravity_cli:
+        helper = app / 'Contents/Helpers/agy'
+        run('codesign', '--verify', '--strict', args.antigravity_cli)
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(args.antigravity_cli, helper)
+        cli_configuration['PulseAntigravityCLI'] = '../Helpers/agy'
+    common = {'CFBundleDevelopmentRegion':'en', 'CFBundleVersion':'18', 'CFBundleShortVersionString':'2.2.1',
               'LSMinimumSystemVersion':'14.0'}
     plist(app / 'Contents/Info.plist', {**common, 'CFBundleIdentifier':'local.qiushan.CodexPulse',
           'CFBundleName':'Codex Pulse', 'CFBundleDisplayName':'Codex Pulse', 'CFBundleExecutable':'CodexPulse',
           'CFBundlePackageType':'APPL', 'NSHighResolutionCapable':True,
           'CFBundleIconFile':'CodexPulse-v3.icns', 'LSUIElement':True,
           'PulsePython':python, 'PulseNode':shutil.which('node') or '/usr/local/bin/node',
+          **cli_configuration,
           'CFBundleURLTypes':[{'CFBundleURLName':'CodexPulse','CFBundleURLSchemes':['codexpulse']}]})
     # A real extension target supplies the NSExtensionMain entry point required by macOS.
     if args.reuse_widget:
@@ -123,8 +133,11 @@ def main():
     report = build_report(app, installed, previous)
     ensure_compatible(app, profile, allow_change=args.allow_signing_change)
     ensure_compatible(app, previous, allow_change=args.allow_signing_change)
-    pin_identity(identity, report['signature'])
-    write_json(ROOT/'build/input-build-report.json', report)
+    # An isolated candidate with the same verified certificate does not need
+    # to replace the host's previously pinned binary hash or build receipt.
+    if not (args.output and profile and identity['sha1'] == profile['sha1'].upper()):
+        pin_identity(identity, report['signature'])
+    write_json(app.parent/'input-build-report.json', report)
     print('签名连续性：'+report['continuity']+'；ListenEvent 授权须由安装后 app 实测。')
     if args.install:
         flags = ['--allow-signing-change'] if args.allow_signing_change else []

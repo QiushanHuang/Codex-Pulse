@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased · 待发布
+
+### 2026-12-26 · Workbench and desktop customization / 工作台与桌面外观
+
+[更新说明](docs/releases/unreleased.md) · [English notes](docs/releases/unreleased.md#english) · [验证记录](docs/appearance-and-performance.md)
+
+- Choose three overview layouts, eight adaptive palettes, four starting combinations and up to eight saved looks. Add a horizontal sticky strip and optional menu-bar text.
+- Open pending tasks directly, combine search with status filters and compare account and local usage. Optional Antigravity quota reporting starts only after opt-in.
+- Keep the sticky window when docking fails, distinguish stale values from zero, and recover an absent window at startup. Avoid repeated snapshot writes and pause hidden history queries.
+- 新增三种总览、八组配色、四套起始组合、可保存的自定外观、横条便签与菜单栏文字。
+- 需要回答或授权的会话优先显示。搜索与状态筛选联动，账号用量与本机任务增量分别展示。可按需启用 Antigravity 额度。
+- 修复停靠保存失败后便签消失、过期额度仍像实时值、部分冷启动没有窗口等问题。合并重复写入，隐藏历史页面后暂停查询。
+
 ## 2.2.1 — 2026-10-28
 
 - Split the task comparison view into smaller components so Xcode 26.3 can compile

@@ -1,8 +1,9 @@
 import {DeviceDiscovery,GHubKeyboardSession,deviceKey} from './device-adapters.mjs';
-import {JsonFileCache,PreviewPublisher,WakeSignal} from './runtime-efficiency.mjs';
+import {JsonFileCache,PreviewPublisher,WakeSignal,shouldReportInput} from './runtime-efficiency.mjs';
 export {JsonFileCache,PreviewPublisher,WakeSignal};
 import dgram from 'node:dgram';
-import {presets as ambientPresets,palettes as ambientPalettes,profiles as ambientProfiles,zoneNames,keys as ambientKeys,render as renderAmbient} from './ambient-engine.mjs';
+import {presets as ambientPresets,palettes as ambientPalettes,profiles as ambientProfiles,zoneNames,keys as ambientKeys,
+  createAmbientRenderer,activeAmbientInputs,normalizeLowLight,lowLightColors} from './ambient-engine.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -23,15 +24,40 @@ export function chooseKeyboard(devices) {
   return devices.find(d => d.deviceType === 'KEYBOARD' && /^g91[35](?:_|-|$)/i.test(d.deviceModel) && d.state === 'ACTIVE' && !d.onboardMode) ?? null;
 }
 
-function hardwareSlots(frame){
-  const infoMap=structuredClone(frame.infoMap);
-  for(const info of Object.values(infoMap))for(const [key,color]of Object.entries(info.perKeyMap?.colorCodeMap??{})){
-    if(color.rgba){
-      const hex='#'+['red','green','blue'].map(c=>Math.round(Math.min(1,Math.max(0,color.rgba[c]))*255).toString(16).padStart(2,'0')).join('').toUpperCase();
-      info.perKeyMap.colorCodeMap[key]={hex,tag:color.tag??''};
-    }
+const hexBytes=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0').toUpperCase());
+const hexByte=value=>hexBytes[Math.round(Math.min(1,Math.max(0,value))*255)];
+// Copy slot metadata and transform each color once. Cloning full RGBA maps
+// before conversion discarded thousands of objects in each 64-frame packet.
+function copySlots(source,copyColor){
+  const infoMap={...source};
+  for(const [slot,info] of Object.entries(source)){
+    const colors=info.perKeyMap?.colorCodeMap;
+    if(!colors){infoMap[slot]=structuredClone(info);continue;}
+    const copy=structuredClone({...info,perKeyMap:{...info.perKeyMap,colorCodeMap:{}}});
+    const target=copy.perKeyMap.colorCodeMap;
+    for(const key of Object.keys(colors))target[key]=copyColor(colors[key]);
+    infoMap[slot]=copy;
   }
-  return {infoMap};
+  return infoMap;
+}
+
+function hardwareColor(color){
+  const rgb=color.rgba;
+  if(!rgb)return structuredClone(color);
+  const hex='#'+hexByte(rgb.red)+hexByte(rgb.green)+hexByte(rgb.blue);
+  const tag=typeof color.tag==='object'?structuredClone(color.tag):color.tag;
+  return {hex,tag:tag??''};
+}
+
+function hardwareSlots(frame){
+  return {infoMap:copySlots(frame.infoMap,hardwareColor)};
+}
+
+// buildFrame replaces every RGBA entry before returning. Preserve isolation
+// for extra nested metadata carried by an unfamiliar color format.
+function sourceColor(color){
+  for(const name in color)if(name!=='rgba' && typeof color[name]==='object')return structuredClone(color);
+  return color;
 }
 
 export function viewerPayload(deviceId,frame){
@@ -55,7 +81,8 @@ export const NUMPAD_KEYS=Array.from({length:17},(_,i)=>83+i);
 const PAD_ROW={98:0,99:0,88:.7,89:1,90:1,91:1,92:2,93:2,94:2,87:2.5,95:3,96:3,97:3,83:4,84:4,85:4,86:4};
 const PRIORITY={reset:3,failed:2,interrupted:2,completed:1};
 export const RUNNING_STYLES=['classic','wave','pulse','ripple','comet'];
-export function runningStyleFor(count,options={}){return normalizeSettings(options)['mode'+Math.max(1,Math.min(4,count))];}
+const styleAt=(count,settings)=>settings['mode'+Math.max(1,Math.min(4,count))];
+export function runningStyleFor(count,options={}){return styleAt(count,normalizeSettings(options));}
 const STYLE_NAMES={classic:['经典外圈','经典双区','等距上行','斜线平移'],wave:['柔光环浪','上下交叠','错峰潮汐','四排柔浪'],pulse:['环形心跳','双区呼应','三拍律动','四拍轮动'],ripple:['中心涟漪','双心涟漪','斜向涟漪','水波横移'],comet:['流星拖尾','双星环绕','三道流光','四道星轨']};
 export function previewPacket(plan,startedAt){
   const keys=ambientKeys.map(k=>String(k.id));
@@ -122,6 +149,7 @@ export function normalizeSettings(value={}){
     ambientProfile:ambientProfiles[value?.ambientProfile]?value.ambientProfile:ambientPreset?.profile??'balanced',
     ambientPeriod:number('ambientPeriod',ambientPreset?.period??12,1,24),ambientZones,
     ambientInputEnabled:value?.ambientInputEnabled===true,
+    lowLight:normalizeLowLight(value?.lowLight),
     globalBrightness:number('globalBrightness',1),quotaBrightness:number('quotaBrightness',1),
     logoBrightness:number('logoBrightness',1),keypadBrightness:number('keypadBrightness',1),otherBrightness:number('otherBrightness',1),
     cycleSeconds:number('cycleSeconds',12,2,30),otherColorEnabled:value?.otherColorEnabled===true,
@@ -192,15 +220,23 @@ export function lightingState(snapshot,now){
 
 export function frameFor(base,snapshot,now,phase,options={}){
   const settings=normalizeSettings(options);
-  const frame=structuredClone(base);frame.persistent=false;delete frame['@type'];
+  const state=snapshot.brightnessTest===true?{mode:'brightness-test'}:lightingState(snapshot,now);
+  const colors=settings.lowLight.enabled&&!settings.ambientEnabled?lowLightColors(settings.lowLight):null;
+  return buildFrame(base,state,phase,settings,colors);
+}
+
+function buildFrame(base,state,phase,settings,colors){
+  const {infoMap,...metadata}=base;
+  const frame=structuredClone(metadata);frame.persistent=false;delete frame['@type'];
+  if('infoMap' in base)frame.infoMap=infoMap?copySlots(infoMap,sourceColor):infoMap;
   const slots=frame.infoMap?.PERKEY_KEYBOARD?.perKeyMap?.colorCodeMap??{};
   const logo=frame.infoMap?.PERKEY_BRANDING?.perKeyMap?.colorCodeMap;
-  if(snapshot.brightnessTest===true){
+  const {remaining,fresh,mode}=state;
+  if(mode==='brightness-test'){
     for(const info of Object.values(frame.infoMap??{}))for(const key of Object.keys(info.perKeyMap?.colorCodeMap??{}))
       info.perKeyMap.colorCodeMap[key]=rgba(1,1,1);
     return frame;
   }
-  const state=lightingState(snapshot,now),{remaining,fresh,mode}=state;
   const put=(id,color)=>{if(String(id) in slots)slots[String(id)]=color;};
   const pulse=(1-Math.cos(phase*Math.PI/8))/2;
   // Each key is 10%; a partial final segment is dimmed. All animation states leave this bar stable.
@@ -218,7 +254,7 @@ export function frameFor(base,snapshot,now,phase,options={}){
     const glow=rgba(.65,.24,1,.25+.55*pulse);
     if(logo?.['1'])logo['1']=glow;NUMPAD_KEYS.forEach(id=>put(id,glow));
   }else if(mode==='running'){
-    const style=runningStyleFor(state.activeCount,settings);
+    const style=styleAt(state.activeCount,settings);
     if(style!=='classic'){
       for(const [id,energy]of rhythmEnergy(style,Math.min(4,state.activeCount),phase)){
         const e=Math.sqrt(Math.max(0,Math.min(1,energy)));
@@ -261,29 +297,54 @@ export function frameFor(base,snapshot,now,phase,options={}){
     NUMPAD_KEYS.forEach(id=>put(id,rgba(1,.27,.04,.12+.35*pulse)));
     put(88,rgba(1,.12,.03,.3+.7*pulse));
   }
-  return applyBrightness(frame,settings);
+  applyBrightness(frame,settings);
+  if(colors)applyAmbientColors(frame,colors,settings);
+  return frame;
 }
 
 export function renderPlan(base,snapshot,now,options={},previousKey=null){
   const settings=normalizeSettings(options);
   if(settings.ambientEnabled&&!snapshot.brightnessTest)return ambientPlan(base,snapshot,now,settings,previousKey);
   const state=lightingState(snapshot,now);
+  if(snapshot.brightnessTest===true)state.mode='brightness-test';
+  return devicePlan(base,state,now,settings,previousKey);
+}
+
+const runningPhases=Array.from({length:64},(_,i)=>i);
+const alertPhases=Array.from({length:16},(_,i)=>i);
+// Power policy and the physical input listener operate independently of the
+// viewer. Only new key events or visual changes should replace its animation.
+function visualSettings({idleAfterSeconds,idleBrightness,sleepAfterSeconds,ambientInputEnabled,...visual}){
+  return visual;
+}
+
+function devicePlan(base,state,now,settings,previousKey,preset=null){
   let phases,length=1,speed=180;
-  if(snapshot.brightnessTest===true){state.mode='brightness-test';phases=[0];}
+  if(state.mode==='brightness-test')phases=[0];
   else if(state.mode==='reset-flash'){phases=[0,0,1,1];length=1;speed=100;}
   else if(state.mode==='running'){
-    phases=Array.from({length:64},(_,i)=>i);length=5;
+    phases=runningPhases;length=5;
     // G HUB speed is a frame-interval multiplier in milliseconds, not frames/second.
     // Floor before the device's rendering tick quantization (verified by live RGB sampling).
     speed=Math.floor(settings.cycleSeconds*1000/(64*length));
-  }else if(state.mode==='complete-wave'){phases=Array.from({length:16},(_,i)=>i);length=1;speed=80;}
-  else if(state.mode!=='idle'){phases=Array.from({length:16},(_,i)=>i);}
+  }else if(state.mode==='complete-wave'){phases=alertPhases;length=1;speed=80;}
+  else if(state.mode!=='idle')phases=alertPhases;
   else phases=[0];
-  const {idleAfterSeconds,idleBrightness,sleepAfterSeconds,...visualSettings}=settings;
-  const key=JSON.stringify({remaining:state.remaining,fresh:state.fresh,mode:state.mode,activeCount:state.activeCount,event:state.event?.at??null,speed,settings:visualSettings});
+  const key=JSON.stringify({remaining:state.remaining,fresh:state.fresh,mode:state.mode,activeCount:state.activeCount,event:state.event?.at??null,speed,settings:visualSettings(settings)});
   // G HUB already plays these frames; only materialize a changed effect.
-  const frames=key===previousKey?[]:phases.map(phase=>frameFor(base,snapshot,now,phase,settings));
-  return {frames,length,speed,key,mode:state.mode,activeCount:state.activeCount,style:runningStyleFor(state.activeCount,settings)};
+  const frames=[];
+  if(key!==previousKey){
+    const colors=preset?ambientRenderer(preset,settings,[])(now):
+      settings.lowLight.enabled?lowLightColors(settings.lowLight):null;
+    const functional=preset?{...settings,otherColorEnabled:false}:settings;
+    const dt=hardwareFrameSeconds(length,speed);
+    for(const index of phases){
+      // When streaming ends, resume the task animation at the same wall-clock phase.
+      const phase=preset&&state.mode==='running'?ambientFunctionalPhase(state,now+index*dt,settings):index;
+      frames.push(buildFrame(base,state,phase,functional,colors));
+    }
+  }
+  return {frames,length,speed,key,mode:state.mode,activeCount:state.activeCount,style:styleAt(state.activeCount,settings)};
 }
 
 
@@ -300,45 +361,40 @@ function applyAmbientColors(frame,colors,settings){
  const gain=settings.globalBrightness*settings.otherBrightness;
  for(const k of ambientKeys){if(k.protected)continue;
    const slot=k.slot??'PERKEY_KEYBOARD',id=k.slotKey??String(k.id),map=frame.infoMap?.[slot]?.perKeyMap?.colorCodeMap;
-   if(map&&id in map){const c=colors[k.id];map[id]=rgba(c[0]/255,c[1]/255,c[2]/255,gain);}
+   const c=colors[k.id];
+   if(map&&id in map&&c){map[id]=rgba(c[0]/255,c[1]/255,c[2]/255,gain);}
  }
+}
+
+function ambientRenderer(preset,settings,events){
+ return createAmbientRenderer(preset,{palette:settings.ambientPalette,profile:settings.ambientProfile,
+   period:settings.ambientPeriod,zones:settings.ambientZones,events,lowLight:settings.lowLight});
 }
 
 export function ambientPlan(base,snapshot,now,settings,previousKey){
  const preset=ambientPresets.find(p=>p.id===settings.ambientPreset),state=lightingState(snapshot,now);
- const events=(snapshot.ambientEvents??[]).filter(e=>now-e.at>=0&&now-e.at<8).slice(-64);
+ const visible=settings.globalBrightness>0&&settings.otherBrightness>0;
+ const events=visible?activeAmbientInputs(preset,now,snapshot.ambientEvents,settings.ambientPeriod):[];
+ const moving=visible&&(preset.category==='loop'||events.length>0);
  // Static backgrounds and resting reactive effects do not need a streaming clock.
  // Compose once with the existing full-cycle functional animation and let G HUB loop it.
- if(preset.category!=='loop' && events.length===0 && ['running','idle'].includes(state.mode)){
-   let previous;try{previous=JSON.parse(previousKey);}catch{}
-   const functionalSettings={...settings,ambientEnabled:false,otherColorEnabled:false};
-   let functional=renderPlan(base,snapshot,now,functionalSettings,previous?.functionalKey);
-   const {idleAfterSeconds,idleBrightness,sleepAfterSeconds,...visual}=settings;
-   const key=JSON.stringify({ambient:visual,functionalKey:functional.key});
-   if(key===previousKey)return {...functional,key,frames:[],pollMs:500};
-   if(!functional.frames.length)functional=renderPlan(base,snapshot,now,functionalSettings);
-   const colors=renderAmbient(preset,now,{palette:settings.ambientPalette,profile:settings.ambientProfile,period:settings.ambientPeriod,zones:settings.ambientZones,events:[]});
-   if(state.mode==='running'){
-     const dt=hardwareFrameSeconds(functional.length,functional.speed);
-     functional.frames=functional.frames.map((_,i)=>frameFor(base,snapshot,now,ambientFunctionalPhase(state,now+i*dt,settings),functionalSettings));
-   }
-   for(const frame of functional.frames)applyAmbientColors(frame,colors,settings);
-   return {...functional,key,pollMs:500};
+ if(!moving && ['running','idle'].includes(state.mode)){
+   return {...devicePlan(base,state,now,settings,previousKey,preset),pollMs:500};
  }
  const realtime=preset.category==='reactive' && (events.length>0 || Boolean(state.event));
- const moving=preset.category==='loop'||(preset.category==='reactive'&&events.length>0)||state.mode!=='idle';
- const {idleAfterSeconds,idleBrightness,sleepAfterSeconds,...visual}=settings;
- const key=JSON.stringify({ambient:visual,remaining:state.remaining,fresh:state.fresh,mode:state.mode,count:state.activeCount,event:state.event?.at,segment:moving?Math.floor(now/(realtime?.064:2)):0,inputs:preset.category==='reactive'?events:[]});
+ const key=JSON.stringify({ambient:visualSettings(settings),remaining:state.remaining,fresh:state.fresh,mode:state.mode,count:state.activeCount,event:state.event?.at,segment:Math.floor(now/(realtime?.064:2)),inputs:events});
  const frames=[];
- if(key!==previousKey)for(let i=0;i<(moving?(realtime?2:64):1);i++){
-   const at=now+i*.064,phase=ambientFunctionalPhase(state,at,settings);
-   // Frame timing advances independently of quota/task state; the background never restarts on task events.
-   const frame=frameFor(base,snapshot,now,phase,{...settings,ambientEnabled:false,otherColorEnabled:false});
-   const colors=renderAmbient(preset,at,{palette:settings.ambientPalette,profile:settings.ambientProfile,period:settings.ambientPeriod,zones:settings.ambientZones,events});
-   applyAmbientColors(frame,colors,settings);
-   frames.push(frame);
+ if(key!==previousKey){
+   const functional={...settings,otherColorEnabled:false};
+   const colorsAt=ambientRenderer(preset,settings,events);
+   const resting=moving?null:colorsAt(now);
+   for(let i=0;i<(realtime?2:64);i++){
+     const at=now+i*.064,phase=ambientFunctionalPhase(state,at,settings);
+     // Frame timing advances independently of quota/task state; the background never restarts on task events.
+     frames.push(buildFrame(base,state,phase,functional,resting??colorsAt(at)));
+   }
  }
- return {frames,key,length:1,speed:64,pollMs:realtime?64:500,mode:state.mode,activeCount:state.activeCount,style:runningStyleFor(state.activeCount,settings)};
+ return {frames,key,length:1,speed:64,pollMs:realtime?64:500,mode:state.mode,activeCount:state.activeCount,style:styleAt(state.activeCount,settings)};
 }
 
 export function previewSnapshot(snapshot,preview,now){
@@ -420,7 +476,7 @@ async function main() {
     viewerAt:()=>{try{return fs.statSync(path.join(directory,'preview-viewer.lease')).mtimeMs/1000;}catch{return 0;}},
     encode:previewPacket,write:packet=>{atomic(previewFile,packet);published=true;}
   });
-  const inputEvents=[];let inputSocket=null,inputEnabled=false,reactiveMode=false,inputCount=0,lastInputReport=0;
+  const inputEvents=[];let inputSocket=null,inputEnabled=false,reactiveMode=false,inputCount=0,lastInputReport=null;
   if(command==='run'){
     inputSocket=dgram.createSocket('udp4');
     inputSocket.on('error',()=>{});
@@ -442,7 +498,11 @@ async function main() {
   }
   let lastReport='',lastReportAt=0;
   const report=(status,message)=>{
-    if(status!=='connected'){if(status==='error')publisher.invalidate();else publisher.clear();if(published){atomic(previewFile,{active:false,message,startedAt:Date.now()/1000});published=false;}}
+    if(status!=='connected'){
+      lastInputReport=null;
+      if(status==='error')publisher.invalidate();else publisher.clear();
+      if(published){atomic(previewFile,{active:false,message,startedAt:Date.now()/1000});published=false;}
+    }
     const at=Date.now()/1000,key=status+message+JSON.stringify(appliedPower);
     if(key!==lastReport||at-lastReportAt>=10){atomic(statusFile,{at,status,message,powerPolicy:appliedPower});lastReport=key;lastReportAt=at;}
   };
@@ -583,7 +643,11 @@ async function main() {
         catch(error){report('error',`灯光省电设置未应用：${error.message}`);await new Promise(r=>setTimeout(r,3000));continue;}
         {
           const now=Date.now()/1000;
-          if(now-lastInputReport>=1){atomic(path.join(directory,'input-worker.json'),{at:now,enabled:inputEnabled,reactiveMode,receivedCount:inputCount});lastInputReport=now;}
+          const inputReport={at:now,enabled:inputEnabled,reactiveMode,receivedCount:inputCount};
+          if(shouldReportInput(lastInputReport,inputReport)){
+            atomic(path.join(directory,'input-worker.json'),inputReport);
+            lastInputReport=inputReport;
+          }
           while(inputEvents.length&&now-inputEvents[0].at>=8)inputEvents.shift();
           const live={...snapshot,ambientEvents:inputEvents.slice(),events:alerts.events(snapshot,now)};
           const displayed=live.events.some(e=>e.kind==='reset')?live:previewSnapshot(live,config.preview,now);

@@ -180,3 +180,49 @@ class UsageHistoryTests(unittest.TestCase):
             self.task_sample(at,total)
         self.assertEqual(self.report()['tokens'],130)
         self.assertEqual(self.report()['tokenAdjustments'],1)
+
+    def test_incremental_history_matches_full_updates_across_boundaries(self):
+        from codex_pulse.usage_history import observe_tasks, query
+        reference_path = self.path.with_name('reference.sqlite')
+        reference = History(reference_path)
+        self.addCleanup(reference.close)
+        for at, total, title, explicit in [
+                (86320, 100, 'A', []), (86330, 100, 'A', []),
+                (86399, 100, 'A', [(86399, 100)]),
+                (86400, 100, 'A', [(86400, 100)]),
+                (86410, 120, 'B', [(86405, 105), (86410, 120)]),
+                (86411, 120, 'B', [(86410, 120)]),
+                (86412, 80, 'B', [(86412, 130), (86412, 80)]),
+                (86425, None, 'C', []), (86426, 80, 'C', []),
+                (86430, 90, 'C', [(86415, 90)]),
+                (86431, 100, 'C', [(86440, 140)]), (86442, 100, 'C', [])]:
+            tasks = [dict(id='a', title=title, tokensUsed=total), dict(id='b', title='Other', tokensUsed=5)]
+            observations = [dict(taskId='a', at=t, tokensUsed=v) for t,v in explicit]
+            self.history.observe_tasks(tasks, observations, at)
+            observe_tasks(reference.db, tasks, observations, at)
+        for table in ('usage_tasks', 'task_token_observations'):
+            sql = 'SELECT * FROM '+table+' ORDER BY rowid'
+            self.assertEqual(self.history.db.execute(sql).fetchall(), reference.db.execute(sql).fetchall())
+        for start in (86300, 86399, 86400, 86410):
+            current, original = [query(p, 'A', start, 86500) for p in (self.path, reference_path)]
+            current.pop('generatedAt', None)
+            original.pop('generatedAt', None)
+            self.assertEqual(current, original)
+
+    def test_stable_metadata_does_not_start_a_write_and_failed_changes_retry(self):
+        task = dict(id='one', title='A', tokensUsed=100)
+        self.history.observe_tasks([task], [], 100)
+        sql = []
+        self.history.db.set_trace_callback(sql.append)
+        self.history.observe_tasks([task], [], 101)
+        self.assertFalse(any('usage_tasks' in stmt or 'task_token_observations' in stmt for stmt in sql))
+        self.history.db.set_trace_callback(None)
+        task.update(title='B', tokensUsed=110)
+        self.history.db.execute('PRAGMA query_only=ON')
+        with self.assertRaises(sqlite3.Error):
+            self.history.observe_tasks([task], [], 102)
+        self.history.db.rollback()
+        self.history.db.execute('PRAGMA query_only=OFF')
+        self.history.observe_tasks([task], [], 103)
+        self.assertEqual(self.report()['tokens'], 10)
+        self.assertEqual(self.report()['tasks'][0]['title'], 'B')

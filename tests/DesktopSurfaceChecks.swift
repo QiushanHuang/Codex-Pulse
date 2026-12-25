@@ -30,6 +30,23 @@ import SwiftUI
             credit:UsageCreditSummary(decreased:84,increased:0,perHour:84,gaps:0),tokens:178800,tokenPerMinute:2980,
             tokenAdjustments:0,bucketSeconds:300,recordedFrom:now-3600,accountRecordedFrom:now-3600,taskRecordedFrom:now-3600)
     }
+    static var providerSnapshot:PulseSnapshot {
+        var result=snapshot
+        result.quotaAccount=PulseQuotaAccount(maskedEmail:"s***7@example.test",plan:"Plus")
+        result.antigravity=AntigravityQuotaSnapshot(at:now,groups:[
+            AntigravityQuotaGroup(id:"gemini",name:"Gemini Models",windows:[
+                AntigravityQuotaWindow(id:"weekly",remaining:99,reset:now+600000,burnRate:1,
+                                       history:[QuotaPoint(at:now-3600,remaining:100),QuotaPoint(at:now,remaining:99)]),
+                AntigravityQuotaWindow(id:"5h",remaining:96,reset:now+7800,burnRate:4,
+                                       history:[QuotaPoint(at:now-3600,remaining:100),QuotaPoint(at:now-1800,remaining:99),
+                                                QuotaPoint(at:now,remaining:96)])
+            ]),
+            AntigravityQuotaGroup(id:"claude-gpt",name:"Claude and GPT models",windows:[
+                AntigravityQuotaWindow(id:"weekly",remaining:84,reset:nil)
+            ])
+        ],error:nil)
+        return result
+    }
     static func model()->PulseModel {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent("pulse-desktop-preview-"+UUID().uuidString)
         if CommandLine.arguments.contains("--drag-repro") {
@@ -54,13 +71,41 @@ import SwiftUI
 @main struct DesktopSurfaceChecks {
     @MainActor static func main() throws {
         if CommandLine.arguments.contains("--startup-check") {
-            if #available(macOS 15.0,*) {SidebarStartupCheckApp.main()}
+            if #available(macOS 15.0,*) {
+                // Give deterministic failures to CI, even when the scene never appears.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+                    FileHandle.standardError.write(Data("FAIL: startup check timed out waiting for a visible sidebar\n".utf8))
+                    NSApp.terminate(nil)
+                }
+                SidebarStartupCheckApp.main()
+            }
             else {throw NSError(domain:"StartupCheckRequiresMacOS15",code:1)}
             return
         }
         if CommandLine.arguments.contains("--interactive") {DesktopPreviewApp.main();return}
+        if CommandLine.arguments.count == 1 || CommandLine.arguments.contains("--showcase") ||
+           CommandLine.arguments.contains("--showcase-check") || CommandLine.arguments.dropFirst().first?.hasPrefix("-psn_") == true {
+            WorkbenchShowcase.main()
+            return
+        }
         _=NSApplication.shared
+        if CommandLine.arguments.contains("--replay") {try WorkbenchReplay.run();return}
+        if CommandLine.arguments.contains("--benchmark") {try PerformanceChecks.run();return}
+        try WorkbenchChecks.checkModel()
+        try WorkbenchChecks.checkObserver()
+        WorkbenchChecks.checkLighting()
+        WorkbenchChecks.checkInteractions()
+        if CommandLine.arguments.contains("--interactions-only") { return }
+        if CommandLine.arguments.contains("--workbench-only") {
+            try WorkbenchChecks.render(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+            return
+        }
         let model=DesktopFixture.model()
+        precondition(!LightPreferences().lowLight.enabled)
+        let lowLightSample=LightPreferences(["lowLight":["enabled":true,"scope":"selected","zones":["letters","numbers"],
+                                                       "pattern":"horizontal","color":"#FFD0A0","endColor":"#ABCFFF",
+                                                       "brightness":0.18]])
+        precondition(LightPreferences(lowLightSample.dictionary).lowLight==lowLightSample.lowLight)
         let sticky=NSWindow(contentRect:NSRect(x:100,y:200,width:344,height:344),styleMask:[.titled,.closable],backing:.buffered,defer:false)
         sticky.contentView=NSHostingView(rootView:StickyDashboard(model:model))
         sticky.orderFront(nil)
@@ -83,7 +128,7 @@ import SwiftUI
         let popupRect=popup.convert(popup.bounds,to:selector)
         precondition(popupRect.minX>=(-0.5) && popupRect.maxX<=selector.bounds.maxX+0.5,"native display selector must stay inside the proposed width: \(popupRect), host \(selector.bounds)")
         selectorWindow.orderOut(nil)
-        for size in [StickySize.mini,.compact,.standard,.mini] {
+        for size in [StickySize.mini,.strip,.compact,.standard,.mini] {
             model.setStickySize(size);settle()
             let actual=sticky.contentRect(forFrameRect:sticky.frame).size
             if size == .standard {
@@ -140,6 +185,39 @@ import SwiftUI
             precondition(abs(outer.redComponent-1)<0.01 && abs(inner.blueComponent-1)<0.01,"custom colors must reach native drawing")
         }
         model.saveDesktopSettings(["ringCenter":"credit","outerRingColor":NSNull(),"innerRingColor":NSNull(),"glassTransparency":0.85]);settle()
+        do {
+            guard let input=ringInput(in:sticky.contentView!) else {preconditionFailure("missing live quota ring")}
+            model.running=false;settle()
+            precondition(input.remaining==nil && input.creditText=="—" && input.resetCreditText=="—")
+            precondition(input.toolTip?.contains("暂停")==true && input.toolTip?.contains("62%")==false,
+                         "a paused ring must not advertise the old percentage as current")
+            var expired=DesktopFixture.snapshot
+            expired.generatedAt-=90
+            model.snapshot=expired;model.running=true;settle()
+            precondition(input.remaining==nil && input.creditText=="—" && input.resetCreditText=="—")
+            precondition((input.accessibilityValue() as? String)?.contains("额度待更新")==true,
+                         "the accessible value must agree with the expired ring")
+            var emptyBalance=DesktopFixture.snapshot
+            emptyBalance.windows=[QuotaWindow(id:"weekly",bucket:"codex",name:"Codex",label:"每周",used:100,remaining:0,
+                                              reset:nil,burnRate:nil,hoursLeft:nil,history:[])]
+            model.snapshot=emptyBalance;settle()
+            precondition(input.remaining==0 && input.toolTip?.contains("剩余 0%")==true && input.resetCreditText=="2",
+                         "a real zero is distinct from an unknown value")
+            model.snapshot=DesktopFixture.snapshot;settle()
+            precondition(input.remaining==62 && input.creditText != "—","the ring must recover after a fresh sample")
+            let invalidations = input.ringInvalidations, paints = input.ringPaints
+            let previousTint=input.outerTint,previousCenter=input.center
+            let previousCredits=input.creditText,previousResets=input.resetCreditText
+            input.remaining=62;input.outerTint=previousTint;input.center=previousCenter
+            input.creditText=previousCredits;input.resetCreditText=previousResets
+            precondition(input.ringInvalidations == invalidations,"a repeated sample must not invalidate the native ring")
+            input.remaining=61
+            precondition(input.ringInvalidations == invalidations + 1, "a changed sample must invalidate the ink exactly once")
+            sticky.displayIfNeeded()
+            settle()
+            precondition(input.ringPaints > paints, "a changed sample must reach draw(_:) on the actual ring")
+            input.remaining=62
+        }
         for action in [MiniRingClickAction.compact,.standard] {
             model.setMiniClickAction(action);model.setStickySize(.mini);settle()
             guard let input=ringInput(in:sticky.contentView!) else {preconditionFailure("the ring must expose its native input surface")}
@@ -156,6 +234,15 @@ import SwiftUI
             input.mouseDown(with:down);input.mouseUp(with:up);settle()
             precondition(model.desktopPreferences.stickySize == .mini && sticky.frame.size==NSSize(width:96,height:96),"temporary expansion must leave the ring and saved mode unchanged")
             precondition(model.stickyExpansion?.panel?.isVisible==true && model.stickyExpansion?.mode==action.target)
+            precondition(sticky.hasShadow==false && model.stickyExpansion?.panel?.hasShadow==false)
+            if #available(macOS 26.0,*),!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                let ringGlass=input.subviews.first?.subviews.first as? NSGlassEffectView
+                let detailGlass=model.stickyExpansion?.panel?.contentView?.subviews.first as? NSGlassEffectView
+                let tint=model.desktopPreferences.glassAppearance.tintStrength
+                precondition(ringGlass?.style == .clear && detailGlass?.style == .regular
+                             && abs((detailGlass?.tintColor?.alphaComponent ?? -1)-tint)<0.001
+                             && ringGlass?.tintColor==detailGlass?.tintColor,"the detail blurs its backdrop while retaining the ring's tint")
+            }
             precondition(model.stickyExpansion?.panel?.frame.size==action.target?.contentSize,"the chosen style must size the separate floating panel")
             precondition(model.desktopPreferences==savedPreferences && sticky.frame==ringFrame,"opening details must not persist a mode or move the ring")
             _=input.accessibilityPerformPress();settle()
@@ -179,7 +266,9 @@ import SwiftUI
         precondition(sidebar.handlePanel?.isVisible==true)
         precondition(sidebar.handlePanel?.level == .floating && sidebar.handlePanel?.isOpaque==false)
         sidebar.toggleDetails();settle()
-        precondition(sidebar.detailPanel?.isVisible==true && sidebar.interaction.expanded)
+        precondition(sidebar.detailPanel?.isVisible==true && sidebar.overviewOpen)
+        precondition(sidebar.detailPanel?.hasShadow==false && sidebar.handlePanel?.hasShadow==false,
+                     "the window server must not add a black contour around glass")
         precondition(model.windows.selected==selected,"sidebar must not switch dashboard/sticky mode")
         // Route real secondary mouse events at the NSPanel boundary, where
         // SwiftUI controls/material hit testing cannot swallow them.
@@ -187,14 +276,29 @@ import SwiftUI
         func mouse(_ type:NSEvent.EventType,_ panel:NSWindow,_ flags:NSEvent.ModifierFlags=[])->NSEvent {
             NSEvent.mouseEvent(with:type,location:NSPoint(x:8,y:8),modifierFlags:flags,timestamp:0,windowNumber:panel.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!
         }
+        do {
+            let original=sidebar.eventScreenLocation
+            defer {sidebar.eventScreenLocation=original}
+            var lookups=0
+            sidebar.eventScreenLocation={_ in lookups+=1;return nil}
+            let move=mouse(.mouseMoved,handle)
+            for _ in 0..<1000 {
+                precondition(!sidebar.handlePointer(move) && !sidebar.handleResizePointer(move))
+            }
+            precondition(!sidebar.handlePointer(mouse(.leftMouseDragged,handle)) && lookups==0,
+                         "pointer movement and stray drags must not resolve global coordinates")
+        }
         var presentations=0
         for panel in [handle,detail] {
             let nativePresenter=panel.presentContextMenu
             panel.presentContextMenu={menu,_,_ in
                 presentations+=1
                 precondition(menu.items.contains{$0.identifier?.rawValue=="sidebar.settings"},"both panels need the same settings menu")
+                precondition(!menu.items.contains{$0.identifier?.rawValue=="sidebar.size"},"avoid a duplicate settings entry")
+                precondition(menu.items.first{$0.identifier?.rawValue=="sidebar.center"}?.title.contains("便签")==true,
+                             "the menu must identify which ring changes")
                 NotificationCenter.default.post(name:NSWindow.didResignKeyNotification,object:detail)
-                precondition(sidebar.interaction.expanded && detail.isVisible,"opening a context menu must not dismiss the details")
+                precondition(sidebar.overviewOpen && detail.isVisible,"opening a context menu must not dismiss the details")
             }
             panel.sendEvent(mouse(.rightMouseDown,panel))
             panel.sendEvent(mouse(.leftMouseDown,panel,.control))
@@ -208,11 +312,11 @@ import SwiftUI
         settle()
         precondition(model.desktopPreferences.ringCenter == .percentage,"context-menu choice must save the actual preference")
         model.saveDesktopSettings(["ringCenter":"credit","sidebarAutoHide":true]);settle()
-        sidebar.dismiss();sidebar.hover(false,surface:"handle")
+        sidebar.dismiss();sidebar.hover(false,surface:.handle)
         let nativePresenter=handle.presentContextMenu
         handle.presentContextMenu={_,_,_ in
             settle(1.4)
-            precondition(!sidebar.interaction.tucked,"auto-hide must remain suspended during menu tracking")
+            precondition(sidebar.railOpen,"auto-hide must remain suspended during menu tracking")
         }
         handle.sendEvent(mouse(.rightMouseDown,handle))
         handle.presentContextMenu=nativePresenter
@@ -233,7 +337,7 @@ import SwiftUI
         precondition(sidebar.handleResizePointer(resizeDown))
         sidebar.eventScreenLocation={_ in NSPoint(x:resizeFrame.minX+54,y:resizeFrame.minY+44)}
         precondition(sidebar.handleResizePointer(mouse(.leftMouseDragged,detail)))
-        sidebar.hover(false,surface:"detail")
+        sidebar.hover(false,surface:.detail)
         precondition(detail.frame.size==NSSize(width:470,height:420),"corner drag must independently resize width and height without hover repositioning")
         precondition(detail.frame.maxX==resizeFrame.maxX && detail.frame.maxY==resizeFrame.maxY,"resize must preserve the opposite corner")
         precondition(sidebar.handleResizePointer(mouse(.leftMouseUp,detail)));settle()
@@ -243,20 +347,21 @@ import SwiftUI
         precondition(sidebar.detailPanel!.frame.width==376,"adaptive sizing must be recoverable")
         let fullHeight=sidebar.detailPanel!.frame.height
         model.saveDesktopSettings(["sidebarBadge":"remaining","sidebarShowQuota":false,"sidebarTaskLimit":1]);settle()
-        precondition(model.desktopPreferences.sidebarBadge == .remaining)
         precondition(sidebar.detailPanel!.frame.height<fullHeight,"one-task-only content must shrink the real panel")
-        precondition(!model.desktopPreferences.sidebarContent.showsTabs,"quota tab must disappear when its content is hidden")
+        precondition(!model.desktopPreferences.sidebarContent.shows(.quota),"quota can be omitted from the overview")
         model.saveDesktopSettings(["sidebarShowTasks":false]);settle()
         precondition(sidebar.detailPanel!.isVisible && sidebar.detailPanel!.frame.height>=200,"empty selection must keep a reachable settings action")
         model.saveDesktopSettings(["sidebarShowQuota":true,"sidebarShowTasks":true,"sidebarTaskLimit":3]);settle()
         sidebar.dismiss();settle()
         precondition(sidebar.detailPanel?.isVisible==false && sidebar.handlePanel?.isVisible==true)
-        model.saveDesktopSettings(["sidebarAutoHide":true]);sidebar.hover(false,surface:"handle");settle(1.4)
-        precondition(sidebar.interaction.tucked && sidebar.handlePanel!.frame.width==12)
-        sidebar.hover(true,surface:"handle");settle()
-        precondition(!sidebar.interaction.tucked && sidebar.handlePanel!.frame.width==48)
-        sidebar.toggleDetails();sidebar.hover(false,surface:"handle");settle(1.4)
-        precondition(sidebar.interaction.expanded && !sidebar.interaction.tucked)
+        model.saveDesktopSettings(["sidebarAutoHide":true]);sidebar.hover(false,surface:.handle);settle(1.4)
+        precondition(!sidebar.railOpen && sidebar.handlePanel!.frame.width==12)
+        sidebar.hover(true,surface:.handle)
+        precondition(sidebar.railOpen && sidebar.handlePanel!.frame.width==SidebarGeometry.railWidth,
+                     "hover opens the three-row rail immediately, without the circle")
+        settle()
+        sidebar.toggleDetails();sidebar.hover(false,surface:.handle);settle(1.4)
+        precondition(sidebar.overviewOpen && sidebar.railOpen)
         model.saveDesktopSettings(["sidebarSide":"left"]);settle()
         precondition(sidebar.handlePanel!.frame.minX < sidebar.detailPanel!.frame.minX)
         sidebar.drag(by:-100,ended:true);settle()
@@ -265,27 +370,104 @@ import SwiftUI
         let display=sidebar.displays.last!
         sidebar.selectDisplay(display.id);settle()
         precondition(model.desktopPreferences.sidebarScreenID==display.id && display.frame.contains(sidebar.handlePanel!.frame))
-        precondition(sidebar.makeContextMenu().items.first{$0.identifier?.rawValue=="sidebar.displays"}!.submenu!.items.count==sidebar.displays.count)
-        model.saveDesktopSettings(["sidebarAutoHide":false]);settle()
-        sidebar.dismiss();model.setStickySize(.compact);settle()
+        precondition(sidebar.makeContextMenu().items.first{$0.identifier?.rawValue=="sidebar.displays"}!.submenu!.items.count==sidebar.displays.count+1)
+        let rows=SidebarQuotaReadout.quick(snapshot:DesktopFixture.providerSnapshot,running:true,antigravity:true)
+        precondition(rows.map(\.id)==["codex","gemini","claude-gpt"] && rows[1].fiveHour?.remaining==96 && rows[2].fiveHour==nil)
+        precondition(rows.map(\.centerNumber)==["62","99","84"])
+        precondition(rows[0].summary(showReset:false).contains("百分之76"))
+        precondition(!rows[0].summary(showReset:false).contains("%"))
+        precondition(SidebarQuotaReadout.quick(snapshot:DesktopFixture.providerSnapshot,running:false,antigravity:true).allSatisfy{$0.weekly==nil && $0.fiveHour==nil})
+        precondition(SidebarQuotaReadout.quick(snapshot:DesktopFixture.providerSnapshot,running:true,antigravity:false).count==1)
+        model.saveDesktopSettings(["sidebarFollowPrimary":true,SidebarLayout.clickPreferenceKey:"vertical","antigravityEnabled":true]);settle()
+        precondition(sidebar.selectedDisplayID==String(CGMainDisplayID()))
+        precondition(sidebar.detailPanel?.frame.size==SidebarLayout.vertical.quotaSize(count:3))
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            precondition(sidebar.detailPanel?.hasShadow==false,"glass dials should sit directly over the desktop")
+        }
+        model.saveDesktopSettings([SidebarLayout.clickPreferenceKey:"horizontal"]);settle()
+        precondition(sidebar.detailPanel?.frame.width==339)
+        model.saveDesktopSettings([SidebarLayout.clickPreferenceKey:"bars"]);settle()
+        precondition(sidebar.detailPanel?.frame.width==286)
+        sidebar.selectDisplay(display.id)
+        model.saveDesktopSettings([SidebarLayout.clickPreferenceKey:"detail","antigravityEnabled":false]);settle()
+        precondition(!model.desktopPreferences.sidebarFollowPrimary && sidebar.detailPanel?.frame.width==376)
+        model.saveDesktopSettings(["sidebarAutoHide":true]);settle()
+        sidebar.dismiss();sidebar.hover(false,surface:.handle);settle(0.36)
+        model.snapshot=DesktopFixture.providerSnapshot
+        model.saveDesktopSettings(["antigravityEnabled":true]);settle()
+        let compactEntryFrame=sidebar.handlePanel!.frame
+        sidebar.hover(true,surface:.handle);settle(0.34)
+        precondition(sidebar.railOpen && sidebar.handlePanel!.frame.contains(compactEntryFrame),
+                     "rollover should expand the narrow entry without moving it away from the pointer")
+        let railFrame=sidebar.handlePanel!.frame
+        let visible=sidebar.displays.first{$0.id==sidebar.selectedDisplayID}!.frame
+        precondition(railFrame.minX==visible.minX,"the left rail must be flush with the selected screen")
+        precondition(sidebar.detailPanel?.isVisible==false,"hover leaves the click overview closed")
+        model.saveDesktopSettings(["sidebarShowTasks":false]);settle()
+        sidebar.hoverProvider(.codex,inside:true);settle(0.30)
+        precondition(sidebar.hoverSource == .codex && sidebar.hoverDetailPanel?.isVisible==true)
+        precondition(sidebar.hoverDetailPanel?.hasShadow==false)
+        precondition(sidebar.hoverDetailPanel?.canBecomeKey==false,"provider hover never steals keyboard focus")
+        let measured=sidebar.measuredPreviewHeight
+        let available=sidebar.displays.first{$0.id==sidebar.selectedDisplayID}!.frame.height-16
+        precondition(measured != nil && sidebar.hoverDetailPanel!.frame.height==min(available,max(126,measured!)),
+                     "Codex details and Token tiles must fit their measured height, up to the visible screen")
+        model.saveDesktopSettings(["sidebarShowTasks":true]);settle()
+        sidebar.hoverProvider(.codex,inside:false)
+        sidebar.hoverProvider(.gemini,inside:true);settle(0.30)
+        precondition(sidebar.hoverSource == .gemini && sidebar.hoverDetailPanel?.isVisible==true)
+        precondition(!sidebar.hoverDetailPanel!.frame.intersects(sidebar.handlePanel!.frame))
+        let hoverFrame=sidebar.hoverDetailPanel!.frame
+        precondition(hoverFrame.minX==railFrame.maxX,"the preview touches the source rail")
+        let geminiY=SidebarGeometry.hoverRowCenter(in:railFrame,index:1,count:3)
+        precondition(abs(hoverFrame.maxY-sidebar.hoverTipOffset-geminiY)<1,"the arrow addresses the source row")
+        let railPath=SidebarRailOutline(side:.right).path(in:CGRect(x:0,y:0,width:86,height:320))
+        precondition(railPath.contains(CGPoint(x:85,y:10)) && !railPath.contains(CGPoint(x:1,y:10)))
+        let calloutPath=SidebarCalloutOutline(side:.right,tipOffset:80).path(in:CGRect(x:0,y:0,width:368,height:170))
+        precondition(calloutPath.contains(CGPoint(x:367,y:80)) && !calloutPath.contains(CGPoint(x:367,y:52)))
+        sidebar.hoverProvider(.gemini,inside:false)
+        sidebar.hover(false,surface:.handle)
+        sidebar.hover(true,surface:.preview);settle(0.34)
+        precondition(sidebar.railOpen && sidebar.hoverSource == .gemini,"crossing to the preview should keep the source visible")
+        sidebar.hover(false,surface:.preview);settle(0.34)
+        precondition(!sidebar.railOpen && sidebar.hoverSource==nil && sidebar.hoverDetailPanel?.isVisible==false)
+        sidebar.hover(true,surface:.handle);settle(0.34)
+        sidebar.hoverProvider(.claudeGPT,inside:true);settle()
+        precondition(sidebar.hoverSource == .claudeGPT)
+        sidebar.handlePanel!.sendEvent(mouse(.leftMouseDown,sidebar.handlePanel!))
+        sidebar.handlePanel!.sendEvent(mouse(.leftMouseUp,sidebar.handlePanel!));settle()
+        precondition(sidebar.overviewOpen && sidebar.railOpen && sidebar.hoverDetailPanel?.isVisible==false,
+                     "clicking the rail should close the preview and open the overview")
+        sidebar.dismiss();sidebar.hover(false,surface:.handle);settle(0.36)
+        model.saveDesktopSettings(["antigravityEnabled":false]);settle()
+        model.setStickySize(.compact);settle()
         var pointer=NSPoint.zero
         sidebar.eventScreenLocation={_ in pointer}
-        func dragHandle(to destination:NSPoint) {
+        func dragHandle(to destination:NSPoint,fromRail:Bool=false) {
             let panel=sidebar.handlePanel!,frame=sidebar.handlePanel!.frame
             pointer=NSPoint(x:frame.midX,y:frame.midY)
             let start=pointer
             panel.sendEvent(mouse(.leftMouseDown,panel))
             pointer=destination
             panel.sendEvent(mouse(.leftMouseDragged,panel))
-            precondition(abs(panel.frame.minX-(frame.minX+pointer.x-start.x))<1,"horizontal drag must move the native panel freely")
+            if fromRail {
+                precondition(!sidebar.railOpen && abs(panel.frame.midX-pointer.x)<1,"the rail must collapse to a draggable handle under the mouse")
+            } else {
+                precondition(abs(panel.frame.minX-(frame.minX+pointer.x-start.x))<1,"horizontal drag must move the native panel freely")
+            }
             panel.sendEvent(mouse(.leftMouseUp,panel));settle()
         }
         dragHandle(to:NSPoint(x:display.frame.minX+8,y:display.frame.midY))
         precondition(model.desktopPreferences.sidebarSide == .left && model.desktopPreferences.sidebarScreenID==display.id)
         let interior=NSPoint(x:display.frame.midX,y:display.frame.midY)
-        dragHandle(to:interior)
+        sidebar.hover(true,surface:.handle);settle(0.34)
+        precondition(sidebar.railOpen)
+        dragHandle(to:interior,fromRail:true)
         precondition(!model.desktopPreferences.sidebarEnabled && sidebar.handlePanel==nil && sticky.isVisible,"interior drop must leave only the sticky surface")
-        precondition(model.desktopPreferences.stickySize == .compact && abs(sticky.frame.midX-interior.x)<2,"detach preserves chosen size and drop position")
+        precondition(model.desktopPreferences.stickySize == .mini &&
+                     hypot(sticky.frame.midX-interior.x,sticky.frame.midY-interior.y)<2,
+                     "detach opens the mini ring at the drop position: frame \(sticky.frame), drop \(interior)")
+        model.setStickySize(.compact);settle()
         func findCardDrag(_ view:NSView)->StickyDragHandle.DragView? {
             if let drag=view as? StickyDragHandle.DragView {return drag}
             for child in view.subviews {if let drag=findCardDrag(child) {return drag}}
@@ -315,14 +497,19 @@ import SwiftUI
         sidebar.placeCustomSticky(on:display.id,x:0.4,y:0.6);settle()
         precondition(!model.desktopPreferences.sidebarEnabled && sticky.isVisible && model.desktopPreferences.positionPreset == .custom)
         precondition(abs(model.desktopPreferences.stickyPositionX-0.4)<0.001 && abs(model.desktopPreferences.stickyPositionY-0.6)<0.001)
-        for preset in [GlassPreset.crystal,.soft,.contrast] {
+        for preset in [GlassPreset.crystal,.soft,.contrast,.mintRing] {
             model.saveDesktopSettings(preset.configuration);settle()
             guard let ring=ringInput(in:sticky.contentView!) else {preconditionFailure("missing ring in preset test")}
             precondition(ring.material==model.desktopPreferences.glassMaterial && ring.transparency==model.desktopPreferences.glassTransparency,"native mini must receive both material and opacity presets")
+            if preset == .mintRing {
+                precondition(ring.style == .glass && ring.center == .percentage && !ring.warnsInRed,
+                             "the mint preset must reach the existing native ring")
+            }
         }
         model.saveDesktopSettings(["sidebarEnabled":false]);settle()
-        precondition(sidebar.handlePanel==nil && sidebar.detailPanel==nil && !sidebar.interaction.expanded)
+        precondition(sidebar.handlePanel==nil && sidebar.detailPanel==nil && !sidebar.overviewOpen)
         sticky.orderOut(nil)
+        try checkStickyPersistence(on:display)
         let startupReminders=TaskNotificationController(enabled:true,openTask:{_ in})
         startupReminders.configure(NotificationPreferences(["systemEnabled":false]))
         var waiting=DesktopFixture.snapshot
@@ -352,6 +539,34 @@ import SwiftUI
         }
         let destination=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
         try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true)
+        if AmbientCatalog.shared.keys.count>0 && AmbientPreviewRenderer().available {
+            let lightModel=DesktopFixture.model()
+            lightModel.preferences=lowLightSample
+            let lightPanel=VStack(alignment:.leading,spacing:16) {
+                Text("灯效工作室").font(.title2.weight(.semibold))
+                AmbientDesignPreview(model:lightModel,previewWidth:526)
+                Divider()
+                AmbientLowLightSettings(model:lightModel)
+            }
+            .padding(20).frame(width:566).background(PulseWindowBackground())
+            try render(lightPanel,scheme:.dark,to:destination.appendingPathComponent("keyboard-low-light.png"))
+        }
+        for height in [CGFloat(320),StickySize.standard.contentSize.height] {
+            let path=FileManager.default.temporaryDirectory.appendingPathComponent("sticky-footer-"+UUID().uuidString+".png")
+            defer {try? FileManager.default.removeItem(at:path)}
+            let card=StickyCardContent(snapshot:DesktopFixture.snapshot,size:.standard,drawsSurface:false)
+                .frame(width:344,height:height).background(.black)
+            let bitmap=try render(card,scheme:.dark,to:path)
+            let scale=CGFloat(bitmap.pixelsHigh)/height
+            let lastTextRow=(0..<bitmap.pixelsHigh).reversed().first { y in
+                stride(from:0,to:bitmap.pixelsWide,by:2).contains { x in
+                    guard let pixel=bitmap.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB) else{return false}
+                    return max(pixel.redComponent,pixel.greenComponent,pixel.blueComponent)>0.5
+                }
+            }
+            let gap=lastTextRow.map{CGFloat(bitmap.pixelsHigh-1-$0)/scale} ?? height
+            precondition(gap>=20 && gap<38,"footer must remain visible and clear of the bottom edge at height \(height); got \(gap) pt")
+        }
         for scheme in [ColorScheme.light,.dark] {
             let name=scheme == .dark ? "dark":"light"
             for kind in ["completed","waiting_approval","waiting_input"] {
@@ -371,10 +586,59 @@ import SwiftUI
                 try render(StickyCardContent(snapshot:DesktopFixture.snapshot,size:size,controls:AnyView(HStack(spacing:7){Image(systemName:"rectangle.compress.vertical");Image(systemName:"pin.fill");Image(systemName:"arrow.up.left.and.arrow.down.right")}.font(.system(size:10)))).frame(width:size.contentSize.width,height:size.contentSize.height),scheme:scheme,to:destination.appendingPathComponent("sticky-\(size.rawValue)-\(name).png"))
             }
             let content=SidebarContent()
-            try render(SidebarDetailContent(snapshot:DesktopFixture.snapshot,style:.glass,content:content).frame(width:376,height:content.preferredHeight(quotaCount:2,taskCount:3)),scheme:scheme,to:destination.appendingPathComponent("sidebar-\(name).png"))
+            let providerRows=SidebarQuotaReadout.quick(snapshot:DesktopFixture.providerSnapshot,running:true,antigravity:true)
+            for layout in [SidebarLayout.vertical,.horizontal,.bars] {
+                let size=layout.quotaSize(count:providerRows.count)
+                let panel=SidebarQuotaPanel(rows:providerRows,layout:layout,showReset:true)
+                    .frame(width:size.width,height:size.height)
+                let url=destination.appendingPathComponent("sidebar-\(layout.rawValue)-\(name).png")
+                if layout.showsDials {
+                    try render(panel.desktopAppearance(DesktopPreferences(GlassPreset.soft.configuration))
+                        .padding(16).background {dialPreviewBackdrop(scheme:scheme)},scheme:scheme,to:url)
+                } else {
+                    try render(panel,scheme:scheme,to:url,nativeGlassRadius:18)
+                }
+            }
+            try render(SidebarDetailContent(snapshot:DesktopFixture.providerSnapshot,style:.glass,content:content,antigravityEnabled:true,drawsSurface:false)
+                .frame(width:376,height:content.preferredHeight(quotaCount:2,taskCount:3,antigravityGroups:2)),scheme:scheme,
+                to:destination.appendingPathComponent("sidebar-\(name).png"),nativeGlassRadius:22)
+            let appearance=DesktopPreferences(GlassPreset.soft.configuration)
+            let overviewHeight=content.preferredHeight(quotaCount:2,taskCount:3,antigravityGroups:2)
+            let overview=SidebarDetailContent(snapshot:DesktopFixture.providerSnapshot,content:content,antigravityEnabled:true)
+                .frame(width:376,height:overviewHeight).desktopAppearance(appearance).padding(16)
+                .background {dialPreviewBackdrop(scheme:scheme)}
+            try render(overview,scheme:scheme,to:destination.appendingPathComponent("sidebar-overview-\(name).png"))
+            let railHeight=SidebarGeometry.railHeight(count:3)
+            for source in [SidebarQuotaSource.codex,.gemini,.claudeGPT] {
+                let height=SidebarGeometry.hoverPreviewSize(source:source,showsTasks:true).height
+                let railFrame=CGRect(x:0,y:0,width:SidebarGeometry.railWidth,height:railHeight)
+                let index=SidebarQuotaSource.allCases.firstIndex(of:source)!
+                let sourceCenter=SidebarGeometry.hoverRowCenter(in:railFrame,index:index,count:3)
+                let top=railHeight-sourceCenter
+                let tip=min(height-40,max(40,height/2))
+                let heightTotal=max(railHeight,top-tip+height)
+                let preview=HStack(alignment:.top,spacing:0) {
+                    SidebarProviderPreview(source:source,snapshot:DesktopFixture.providerSnapshot,running:true,preferences:appearance)
+                        .frame(width:356,height:height)
+                        .padding(.trailing,SidebarGeometry.calloutDepth)
+                        .modifier(SidebarDockGlass(outline:SidebarCalloutOutline(side:.right,tipOffset:tip)))
+                        .padding(.top,max(0,top-tip))
+                    SidebarUsageRail(snapshot:DesktopFixture.providerSnapshot,running:true,antigravity:true,selected:source)
+                        .frame(width:SidebarGeometry.railWidth,height:railHeight)
+                        .modifier(SidebarDockGlass(outline:SidebarRailOutline(side:.right)))
+                        .padding(.top,max(0,tip-top))
+                }.frame(height:max(height,heightTotal+max(0,tip-top)),alignment:.top)
+                    .desktopAppearance(appearance).padding(.leading,14).padding(.vertical,12)
+                    .background {dialPreviewBackdrop(scheme:scheme)}
+                try render(preview,scheme:scheme,to:destination.appendingPathComponent("sidebar-hover-\(source.id)-\(name).png"))
+            }
+            let detached=MiniRingInteraction(summary:"剩余 20",remaining:20,credits:DesktopFixture.snapshot.credits,center:.percentage,makeMenu:{NSMenu()})
+                .frame(width:51,height:51).desktopAppearance(appearance)
+                .padding(26).background {dialPreviewBackdrop(scheme:scheme)}
+            try render(detached,scheme:scheme,to:destination.appendingPathComponent("sidebar-detached-ring-\(name).png"))
             let taskOnly=SidebarContent(["sidebarShowQuota":false,"sidebarTaskLimit":1])
             try render(SidebarDetailContent(snapshot:DesktopFixture.snapshot,style:.solid,content:taskOnly).frame(width:376,height:taskOnly.preferredHeight(quotaCount:2,taskCount:3)),scheme:scheme,to:destination.appendingPathComponent("sidebar-task-only-\(name).png"))
-            try render(SidebarHandle(snapshot:DesktopFixture.snapshot,tucked:false,expanded:false,side:.right,badge:.remaining,action:{}).frame(width:48,height:48),scheme:scheme,to:destination.appendingPathComponent("sidebar-number-\(name).png"))
+            try render(SidebarHandle(snapshot:DesktopFixture.snapshot,action:{}).frame(width:12,height:48).modifier(SidebarDockGlass(outline:SidebarRailOutline(side:.right,expanded:false))),scheme:scheme,to:destination.appendingPathComponent("sidebar-number-\(name).png"))
             try render(StickyCardContent(snapshot:.empty,size:.mini,running:false),scheme:scheme,to:destination.appendingPathComponent("empty-mini-\(name).png"))
             for diameter in [40.0,64] {
                 try render(StickyCardContent(snapshot:DesktopFixture.snapshot,size:.mini,miniDiameter:diameter),scheme:scheme,to:destination.appendingPathComponent("ring-\(Int(diameter))-\(name).png"))
@@ -382,31 +646,121 @@ import SwiftUI
         }
         print("PASS: real hosted sticky resizing, independent native panels, timed auto-hide/reveal, held-open state, drag persistence, cleanup; synthetic light/dark previews rendered")
     }
-    @MainActor static func render<V:View>(_ view:V,scheme:ColorScheme,to url:URL) throws {
+    @MainActor private static func checkStickyPersistence(on display:DesktopDisplay) throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("pulse-sticky-test-"+UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let store=PulseConfigurationStore(directory:directory)
+        let model=PulseModel(startMonitoring:false,configurationDirectory:directory)
+        model.setStickySize(.mini)
+        let window=NSWindow(contentRect:NSRect(x:display.frame.minX+4,y:display.frame.midY,width:96,height:96),
+                            styleMask:.borderless,backing:.buffered,defer:false)
+        defer {window.orderOut(nil)}
+        model.windows.register(.sticky,window:window)
+        _=model.windows.presentExisting(.sticky)
+        let menuView=StickyDashboard(model:model).miniMenu().items.compactMap{$0.view as? MiniRingSizeMenuView}.first!
+        let slider=menuView.subviews.compactMap{$0 as? NSSlider}.first!
+        window.contentView=menuView
+        let initial=try Data(contentsOf:store.file)
+        for diameter in 97...132 {
+            slider.doubleValue=Double(diameter)
+            precondition(NSApp.sendAction(slider.action!,to:slider.target,from:slider))
+            precondition(model.desktopPreferences.miniDiameter==Double(diameter),"preview the diameter immediately")
+        }
+        let during=try Data(contentsOf:store.file)
+        precondition(initial==during,"continuous slider events must not persist every intermediate diameter")
+        window.contentView=nil
+        let saved=try store.read()["windowSettings"] as? [String:Any]
+        precondition(saved?["miniDiameter"] as? Double==132,"dismissing the menu flushes the last slider value")
+
+        // Simulate a newer app taking ownership between drag start and drop.
+        let incompatible=Data(#"{"schemaVersion":999}"#.utf8)
+        try incompatible.write(to:store.file,options:.atomic)
+        guard let sidebar=model.sidebar else {preconditionFailure("missing sidebar controller")}
+        let frame=window.frame
+        precondition(DesktopDocking.target(for:frame,displays:[display]) != nil)
+        precondition(!sidebar.dockSticky(window) && window.isVisible && model.configurationNotice != nil,
+                     "failed drag docking must retain a visible sticky and report the save failure")
+        sidebar.place(.leftTop,on:display.id)
+        precondition(window.isVisible && !model.desktopPreferences.sidebarEnabled,
+                     "failed preset docking must also keep the original sticky")
+        sidebar.placeCustomSticky(on:display.id,x:0.5,y:0.5)
+        let after=try Data(contentsOf:store.file)
+        precondition(after==incompatible && window.frame==frame && sidebar.handlePanel==nil,
+                     "failed placement must not overwrite the file or move the existing sticky")
+    }
+    private static func dialPreviewBackdrop(scheme:ColorScheme)->some View {
+        let dark=scheme == .dark
+        return ZStack {
+            LinearGradient(colors:dark ? [Color(red:0.02,green:0.05,blue:0.13),Color(red:0.05,green:0.31,blue:0.34)] :
+                            [Color(red:0.83,green:0.91,blue:0.98),Color(red:0.52,green:0.77,blue:0.78)],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
+            RadialGradient(colors:[.teal.opacity(dark ? 0.52 : 0.32), .clear],
+                           center:UnitPoint(x:0.85,y:0.67),startRadius:9,endRadius:126)
+        }.clipped()
+    }
+    @discardableResult @MainActor static func render<V:View>(_ view:V,scheme:ColorScheme,to url:URL,nativeGlassRadius:CGFloat?=nil) throws -> NSBitmapImageRep {
         let hosted=NSHostingView(rootView:view.environment(\.colorScheme,scheme).environment(\.locale,Locale(identifier:"zh_CN")))
         let window=NSWindow(contentRect:NSRect(origin:.zero,size:hosted.fittingSize),styleMask:.borderless,backing:.buffered,defer:false)
         window.appearance=NSAppearance(named:scheme == .dark ? .darkAqua:.aqua)
-        window.contentView=hosted;window.orderFront(nil)
+        if let radius=nativeGlassRadius {
+            window.isOpaque=false;window.backgroundColor = .clear
+            window.hasShadow=false
+            let chrome=DesktopGlassView(content:hosted)
+            window.contentView=chrome
+            chrome.configure(DesktopPreferences(GlassPreset.soft.configuration).glassAppearance,radius:radius)
+            if #available(macOS 26.0,*),!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                precondition((chrome.subviews.first as? NSGlassEffectView)?.contentView===hosted)
+            }
+        } else {
+            window.contentView=hosted
+        }
+        window.orderFront(nil)
         RunLoop.main.run(until:Date().addingTimeInterval(0.1))
-        hosted.layoutSubtreeIfNeeded()
-        guard let bitmap=hosted.bitmapImageRepForCachingDisplay(in:hosted.bounds) else {throw NSError(domain:"DesktopPreview",code:1)}
-        hosted.cacheDisplay(in:hosted.bounds,to:bitmap)
+        if CommandLine.arguments.contains("--composited") {
+            // cacheDisplay omits WindowServer-composited Liquid Glass layers.
+            // Restrict capture to this synthetic preview's own window ID.
+            guard window.windowNumber > 0, window.isVisible else { throw NSError(domain: "PreviewWindow", code: 1) }
+            window.displayIfNeeded()
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), url.path]
+            try capture.run()
+            capture.waitUntilExit()
+            window.orderOut(nil)
+            guard capture.terminationStatus == 0, let data = try? Data(contentsOf: url),
+                  let bitmap = NSBitmapImageRep(data: data) else { throw NSError(domain: "PreviewWindow", code: 2) }
+            return bitmap
+        }
+        let rendered=window.contentView!
+        rendered.layoutSubtreeIfNeeded()
+        guard let bitmap=rendered.bitmapImageRepForCachingDisplay(in:rendered.bounds) else {throw NSError(domain:"DesktopPreview",code:1)}
+        rendered.cacheDisplay(in:rendered.bounds,to:bitmap)
         guard let data=bitmap.representation(using:.png,properties:[:]) else {throw NSError(domain:"DesktopPreview",code:2)}
         try data.write(to:url)
         window.orderOut(nil)
+        return bitmap
     }
 }
 
 @available(macOS 15.0,*) private struct SidebarStartupCheckApp:App {
     @StateObject private var model=DesktopFixture.model()
+    @StateObject private var initialWindow = InitialWindowGate()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openWindow) private var openWindow
     var body:some Scene {
         startupWindow.defaultLaunchBehavior(.presented)
+            .onChange(of: phase, initial: true) { _, _ in
+                initialWindow.schedule { openWindow(id: "sidebar-startup-check") }
+            }
     }
     private var startupWindow:some Scene {
         // A distinct scene avoids restoring a hidden interactive preview window.
         Window("Sidebar Startup Check",id:"sidebar-startup-check") {
             Text("Checking saved sidebar startup").padding(24)
                 .onAppear {
+                    initialWindow.didPresent()
                     model.sidebar?.start()
                     DispatchQueue.main.async {
                         precondition(model.desktopPreferences.sidebarEnabled && model.sidebar?.handlePanel?.isVisible==true,"a saved enabled sidebar must be restored after SwiftUI initialization")

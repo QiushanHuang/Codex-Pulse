@@ -18,15 +18,18 @@ import SwiftUI
         let panel=SidebarPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.acceptsKeyboard=true;panel.isFloatingPanel=true
         panel.title="Codex Pulse 临时详情";panel.identifier=NSUserInterfaceItemIdentifier("mini-sticky-details")
-        panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=true
+        panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=false
         panel.hidesOnDeactivate=false;panel.isReleasedWhenClosed=false;panel.level = .floating
         panel.collectionBehavior=[.fullScreenAuxiliary,.ignoresCycle]
         let rect=window.convertToScreen(anchor.convert(anchor.bounds,to:nil))
         let frame=StickyExpansionGeometry.frame(anchor:rect,in:screen.visibleFrame,size:mode.contentSize)
-        panel.contentView=NSHostingView(rootView:StickyExpansionContent(model:model,mode:mode,close:{[weak self] in self?.dismiss()})
+        let hosted=NSHostingView(rootView:StickyExpansionContent(model:model,mode:mode,close:{[weak self] in self?.dismiss()})
             .frame(width:frame.width,height:frame.height))
+        hosted.sizingOptions=[]
+        panel.contentView=DesktopGlassView(content:hosted)
         self.panel=panel
-        panel.setFrame(frame,display:true);panel.makeKeyAndOrderFront(nil);panel.makeFirstResponder(nil)
+        synchronize(model.desktopPreferences)
+        panel.setFrame(frame,display:true);panel.presentForClick()
         globalEvents=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]){[weak self] _ in
             MainActor.assumeIsolated {self?.dismiss()}
         }
@@ -42,7 +45,12 @@ import SwiftUI
         }
     }
     func synchronize(_ preferences:DesktopPreferences) {
-        if let mode,preferences.stickySize != .mini || preferences.miniClickAction.target != mode {dismiss()}
+        guard let mode,let panel else{return}
+        guard preferences.stickySize == .mini,preferences.miniClickAction.target == mode else{dismiss();return}
+        (panel.contentView as? DesktopGlassView)?.configure(preferences.glassAppearance.softened,radius:DesktopGlassAppearance.cardRadius)
+        if let appearance=preferences.prefersDarkGlass ? PulseAppearance.dark:model?.appearance {
+            panel.appearance=appearance == .system ? nil:NSAppearance(named:appearance == .dark ? .darkAqua:.aqua)
+        }
     }
     func dismiss() {
         if let localEvents {NSEvent.removeMonitor(localEvents)};localEvents=nil
@@ -65,10 +73,9 @@ private struct StickyExpansionContent:View {
                 Button {close();model.statusBar?.openWindow?("dashboard")} label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}
                     .help("打开工作台").accessibilityLabel("打开工作台")
                 Button(action:close) {Image(systemName:"xmark")}.help("收起临时详情").accessibilityLabel("收起临时详情")
-            }.font(.system(size:10)).buttonStyle(.plain)))
-            .clipShape(RoundedRectangle(cornerRadius:16))
+            }.font(.system(size:10)).buttonStyle(.plain)),drawsSurface:false)
             .desktopAppearance(model.desktopPreferences)
-            .preferredColorScheme(model.appearance.preferredScheme)
+            .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
     }
 }

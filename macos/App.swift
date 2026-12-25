@@ -2,12 +2,51 @@ import SwiftUI
 import AppKit
 import WidgetKit
 
+struct LowLightPreferences:Codable,Equatable {
+    enum Scope:String,CaseIterable,Codable,Identifiable {
+        case typing,all,selected
+        var id:String {rawValue}
+        var title:String {
+            switch self {case .typing:return "打字区";case .all:return "全部可配置键";case .selected:return "所选分区"}
+        }
+    }
+    enum Pattern:String,CaseIterable,Codable,Identifiable {
+        case solid,horizontal,vertical
+        var id:String {rawValue}
+        var title:String {
+            switch self {case .solid:return "单色";case .horizontal:return "横向渐变";case .vertical:return "纵向渐变"}
+        }
+    }
+    var enabled=false
+    var scope:Scope = .typing
+    var zones=["letters","numbers","modifiers","space"]
+    var pattern:Pattern = .solid
+    var color="#FFD0A0",endColor="#ABCFFF"
+    var brightness=0.12
+
+    init(_ values:[String:Any]=[:]) {
+        enabled=values["enabled"] as? Bool ?? false
+        scope=Scope(rawValue:values["scope"] as? String ?? "") ?? .typing
+        zones=values["zones"] as? [String] ?? zones
+        pattern=Pattern(rawValue:values["pattern"] as? String ?? "") ?? .solid
+        color=DesktopPalette.normalized(values["color"]) ?? color
+        endColor=DesktopPalette.normalized(values["endColor"]) ?? endColor
+        if let value=values["brightness"] as? Double,value.isFinite {brightness=max(0,min(1,value))}
+    }
+
+    var renderOptions:[String:Any] {
+        ["enabled":enabled,"scope":scope.rawValue,"zones":zones,"pattern":pattern.rawValue,
+         "color":color,"endColor":endColor,"brightness":brightness]
+    }
+}
+
 struct LightPreferences: Codable, Equatable {
     var globalBrightness=1.0, quotaBrightness=1.0, logoBrightness=1.0, keypadBrightness=1.0, otherBrightness=1.0
     var ambientEnabled=false, ambientInputEnabled=false
     var ambientPreset="g-ladder", ambientPalette="glacier", ambientProfile="balanced"
     var ambientPeriod=12.0
     var ambientZones:[String:Double]=[:]
+    var lowLight=LowLightPreferences()
     var cycleSeconds=12.0
     var otherColorEnabled=false
     var otherColor="#FFC284"
@@ -28,6 +67,7 @@ struct LightPreferences: Codable, Equatable {
         ambientProfile=values["ambientProfile"] as? String ?? "balanced"
         ambientPeriod=number("ambientPeriod",12,1,24)
         ambientZones=(values["ambientZones"] as? [String:Double] ?? [:]).filter{$0.value.isFinite}.mapValues{max(0,min(1,$0))}
+        lowLight=LowLightPreferences(values["lowLight"] as? [String:Any] ?? [:])
         cycleSeconds=number("cycleSeconds",12,2,30)
         otherColorEnabled=values["otherColorEnabled"] as? Bool ?? false
         if let value=values["otherColor"] as? String,value.range(of:"^#[0-9A-Fa-f]{6}$",options:.regularExpression) != nil { otherColor=value.uppercased() }
@@ -49,8 +89,26 @@ struct LightPreferences: Codable, Equatable {
 
 @MainActor
 final class PulseModel: ObservableObject {
-    @Published var snapshot=PulseSnapshot.read()
-    @Published var running=false
+    private var currentSnapshot = PulseSnapshot.empty
+    private var displayTime: PulseDisplayTime?
+    var snapshot: PulseSnapshot {
+        get { currentSnapshot }
+        set {
+            let clock = PulseDisplayTime(newValue, inventory: deviceInventory)
+            var comparable = currentSnapshot
+            comparable.generatedAt = newValue.generatedAt
+            if displayTime != clock || comparable != newValue { objectWillChange.send() }
+            currentSnapshot = newValue
+            displayTime = clock
+        }
+    }
+    @Published var running=false {
+        didSet {
+            guard running != oldValue else { return }
+            statusBar?.update()
+            if !running && deviceScanAt != nil { finishScan(nil) }
+        }
+    }
     @Published var resetBusy=false
     @Published var resetResult:QuotaResetResult?
     @Published var quotaRefreshRequestedAt:Double=0
@@ -67,11 +125,34 @@ final class PulseModel: ObservableObject {
     @Published var error:String?
     @Published var configurationNotice:String?
     @Published var settingsCategory:SettingsCategory = .general
+    @Published var desktopTab: DesktopSettingsTab = .sticky
+    @Published var appearanceTab: AppearanceSettings.AppearanceTab = .looks
     @Published var route:WorkbenchRoute = .overview
+    @Published var quotaSection: WorkbenchQuotaSection = .windows
+    @Published var selectedQuotaID: String?
+    @Published var resetRevealID: UUID?
+    @Published var taskRequest: TaskNavigationRequest?
+    @Published private(set) var savedLooks: [SavedLook] = []
+    @Published private(set) var previousLook: DesktopPreferences?
     @Published var appearance:PulseAppearance = .system
     @Published var stickyPinned=false
     @Published var desktopPreferences=DesktopPreferences()
-    @Published var deviceInventory=DeviceInventory.empty
+    private var storedInventory = DeviceInventory.empty
+    var deviceInventory: DeviceInventory {
+        get { storedInventory }
+        set {
+            var comparable = storedInventory
+            comparable.at = newValue.at
+            if comparable != newValue || storedInventory.isStale() != newValue.isStale() { objectWillChange.send() }
+            storedInventory = newValue
+            if let requested = deviceScanAt, newValue.at >= requested, !newValue.isStale() {
+                finishScan(newValue.status == "ready" ? (newValue.devices.isEmpty ? "未发现键盘" : "列表已更新") : nil)
+            }
+        }
+    }
+    @Published private(set) var deviceScanAt: Double?
+    @Published private(set) var deviceScanNotice: String?
+    private var scanTimeout: Task<Void, Never>?
     @Published var selectedDeviceKey:String?
     let windows=PulseWindowCoordinator()
     private(set) var statusBar:PulseStatusBar?
@@ -83,27 +164,42 @@ final class PulseModel: ObservableObject {
     private var timer:Timer?
     private var lastReload=Date.distantPast
     private var settingsSave:Timer?
+    private var pendingDesktop: [String:Any] = [:]
+    private var desktopSave: DispatchWorkItem?
+    private let sampleReader: PulseSampleReader
+    private let sampleQueue = DispatchQueue(label: "local.qiushan.CodexPulse.samples", qos: .utility)
+    private var refreshing = false
+    private var refreshPending = false
+    private var configStamp: PulseFileStamp?
+    private var configLoaded = false
+    private var receiptStamp: PulseFileStamp?
+    private var receiptAccount: String?
+    private var dataDirectory: URL { configuration.directory }
     private let configuration:PulseConfigurationStore
     private var lastConfig:[String:Any]=[:]
     private var monitoringAllowed=true
+    var isPreview: Bool { !monitoringAllowed }
     private var monitoringRequested=false
 
     var selectedDevice:KeyboardDevice? {deviceInventory.devices.first{$0.key==selectedDeviceKey}}
-    var deviceReady:Bool { deviceInventory.status == "ready" && !deviceInventory.isStale() && selectedDevice?.selectable==true && selectedDevice?.isVerified==true }
+    var deviceReady:Bool { running && deviceInventory.status == "ready" && !deviceInventory.isStale() && selectedDevice?.selectable==true && selectedDevice?.isVerified==true }
     var lightingActive:Bool {lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && snapshot.keyboard.status=="connected" && Date().timeIntervalSince1970-snapshot.generatedAt<30}
     var inputRequested:Bool {running && lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && preferences.ambientEnabled && preferences.ambientInputEnabled && AmbientCatalog.shared.presets.first{$0.id==preferences.ambientPreset}?.category == "reactive"}
 
     init(startMonitoring:Bool=true,configurationDirectory:URL=PulsePaths.data) {
         configuration=PulseConfigurationStore(directory:configurationDirectory)
+        sampleReader = PulseSampleReader(directory: configurationDirectory)
         monitoringAllowed=startMonitoring
         do {
-            let backup=PulsePaths.data.appendingPathComponent("keyboard-backup.json")
+            let backup=configurationDirectory.appendingPathComponent("keyboard-backup.json")
             let record=(try? Data(contentsOf:backup)).flatMap{try? JSONSerialization.jsonObject(with:$0)} as? [String:Any]
             lastConfig=try configuration.migrate(legacySignature:record?["signature"] as? String)
             applyConfig(lastConfig)
         } catch {configurationNotice=error.localizedDescription}
         if startMonitoring {
-            timer=Timer.scheduledTimer(withTimeInterval:15,repeats:true){[weak self] _ in Task{@MainActor in self?.refresh();self?.reminders?.refreshAuthorization()}}
+            timer=Timer.scheduledTimer(withTimeInterval:15,repeats:true){[weak self] _ in
+                Task { @MainActor in self?.refresh() }
+            }
             timer?.tolerance=1
             start()
         }
@@ -112,47 +208,120 @@ final class PulseModel: ObservableObject {
         stickyExpansion=StickyExpansionController(model:self)
         reminders=TaskNotificationController(enabled:startMonitoring,openTask:{[weak self] id in self?.openTaskID(id)})
         reminders?.configure(notificationPreferences)
-        if startMonitoring {snapshotObserver=SnapshotObserver(directory:PulsePaths.data){[weak self] in self?.refresh()}}
+        reminders?.sidebarPreferences = desktopPreferences
+        sidebar?.configure(desktopPreferences)
+        if startMonitoring {snapshotObserver=SnapshotObserver(directory:configurationDirectory){[weak self] in self?.refresh()}}
         refresh()
     }
-    private func applyConfig(_ config:[String:Any]) {
-        lighting=config["lighting"] as? Bool ?? false
-        if settingsSave==nil {preferences=LightPreferences(config["lightSettings"] as? [String:Any] ?? [:])}
-        menuBarPreferences=MenuBarPreferences(config["menuBarSettings"] as? [String:Any] ?? [:])
-        notificationPreferences=NotificationPreferences(config["notificationSettings"] as? [String:Any] ?? [:])
-        quotaNotificationPreferences=QuotaNotificationPreferences(config["quotaNotificationSettings"] as? [String:Any] ?? [:])
-        reminders?.configure(notificationPreferences)
-        selectedDeviceKey=config["selectedDeviceKey"] as? String
-        stickyPinned=(config["windowSettings"] as? [String:Any])?["stickyPinned"] as? Bool ?? false
-        desktopPreferences=DesktopPreferences(config["windowSettings"] as? [String:Any] ?? [:])
-        reminders?.sidebarPreferences=desktopPreferences
-        let next=PulseAppearance(rawValue:config["appearance"] as? String ?? "") ?? .system
-        appearance=next
-        NSApp.appearance=next == .system ? nil:NSAppearance(named:next == .dark ? .darkAqua:.aqua)
-        sidebar?.configure(desktopPreferences)
-        stickyExpansion?.synchronize(desktopPreferences)
+    private func applyConfig(_ config: [String:Any]) {
+        let enabled = config["lighting"] as? Bool ?? false
+        if lighting != enabled { lighting = enabled }
+        if settingsSave == nil {
+            let next = LightPreferences(config["lightSettings"] as? [String:Any] ?? [:])
+            if preferences != next { preferences = next }
+        }
+        let menu = MenuBarPreferences(config["menuBarSettings"] as? [String:Any] ?? [:])
+        if menu != menuBarPreferences { menuBarPreferences = menu; statusBar?.update() }
+        let notifications = NotificationPreferences(config["notificationSettings"] as? [String:Any] ?? [:])
+        if notificationPreferences != notifications {
+            notificationPreferences = notifications
+            reminders?.configure(notifications)
+        }
+        let quota = QuotaNotificationPreferences(config["quotaNotificationSettings"] as? [String:Any] ?? [:])
+        if quotaNotificationPreferences != quota { quotaNotificationPreferences = quota }
+        let device = config["selectedDeviceKey"] as? String
+        if selectedDeviceKey != device { selectedDeviceKey = device }
+        let settings = config["windowSettings"] as? [String:Any] ?? [:]
+        let pinned = settings["stickyPinned"] as? Bool ?? false
+        if pinned != stickyPinned { stickyPinned = pinned }
+        let looks = SavedLook.read(config["savedLooks"])
+        if savedLooks != looks { savedLooks = looks }
+        let next = PulseAppearance(rawValue:config["appearance"] as? String ?? "") ?? .system
+        if next != appearance {
+            appearance = next
+            NSApp.appearance = next == .system ? nil : NSAppearance(named: next == .dark ? .darkAqua : .aqua)
+            sidebar?.applyAppearance()
+            stickyExpansion?.synchronize(desktopPreferences)
+        }
+        applyDesktop(settings)
     }
-    private func readConfig()->[String:Any] {
-        do {lastConfig=try configuration.read();configurationNotice=nil}
-        catch {configurationNotice=error.localizedDescription}
-        return lastConfig
+
+    private func applyDesktop(_ stored: [String: Any]) {
+        let next = DesktopPreferences(stored.merging(pendingDesktop) { _, preview in preview })
+        guard next != desktopPreferences else { return }
+        desktopPreferences = next
+        reminders?.sidebarPreferences = next
+        sidebar?.configure(next)
+        stickyExpansion?.synchronize(next)
     }
+
+    private func readConfigIfChanged() {
+        let stamp = PulseFileStamp(configuration.file)
+        guard !configLoaded || stamp != configStamp else { return }
+        do {
+            lastConfig = try configuration.read()
+            configStamp = stamp
+            configLoaded = true
+            if configurationNotice != nil { configurationNotice = nil }
+            applyConfig(lastConfig)
+        } catch {
+            configLoaded = false
+            if configurationNotice != error.localizedDescription { configurationNotice = error.localizedDescription }
+        }
+    }
+
     @discardableResult private func updateConfig(_ change:(inout [String:Any])->Void)->Bool {
-        do {lastConfig=try configuration.update(change);configurationNotice=nil;return true}
+        do {lastConfig=try configuration.update(change);if configurationNotice != nil {configurationNotice=nil};return true}
         catch {configurationNotice=error.localizedDescription;return false}
     }
     func refresh() {
-        snapshot = .read();running=monitoringRequested && (child?.isRunning ?? false)
+        guard monitoringAllowed else { accept(sampleReader.read()); return }
+        // Never decode JSON or wait on another read on the main thread. Keep
+        // one trailing read if a newer atomic replacement arrives in flight.
+        if refreshing { refreshPending = true; return }
+        refreshing = true
+        sampleQueue.async { [weak self, sampleReader] in
+            let sample = sampleReader.read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshing = false
+                self.accept(sample)
+                if self.refreshPending { self.refreshPending = false; self.refresh() }
+            }
+        }
+    }
+
+    private func accept(_ sample: PulseSampleReader.Sample) {
+        if let next = sample.inventory, deviceInventory != next { deviceInventory = next }
+        snapshot = sample.snapshot
+        let active = monitoringRequested && (child?.isRunning ?? false)
+        if running != active { running = active }
         readResetReceipt()
-        let config=readConfig();applyConfig(config)
-        reminders?.consume(snapshot,running:running)
-        if let data=try? Data(contentsOf:PulsePaths.data.appendingPathComponent("devices.json")),let inventory=try? JSONDecoder().decode(DeviceInventory.self,from:data) {deviceInventory=inventory}
+        readConfigIfChanged()
+        reminders?.consume(snapshot, running: running)
         statusBar?.update()
-        if monitoringAllowed {AmbientInput.shared.configure(inputRequested)}
-        if let preview=config["preview"] as? [String:Any],let at=preview["startedAt"] as? Double,
-           Date().timeIntervalSince1970-at < (preview["duration"] as? Double ?? 8) {previewScene=preview["scene"] as? String} else {previewScene=nil}
+        if monitoringAllowed { AmbientInput.shared.configure(inputRequested) }
+        let scene: String?
+        if let preview = lastConfig["preview"] as? [String:Any], let at = preview["startedAt"] as? Double,
+           Date().timeIntervalSince1970 - at < (preview["duration"] as? Double ?? 8) {
+            scene = preview["scene"] as? String
+        } else { scene = nil }
+        if previewScene != scene { previewScene = scene }
         if monitoringAllowed && Date().timeIntervalSince(lastReload)>300 {WidgetCenter.shared.reloadAllTimelines();lastReload=Date()}
     }
+
+    func openTasks(_ filter: TaskStatusFilter = .all, selecting task: String? = nil, search: Bool = false) {
+        taskRequest = TaskNavigationRequest(filter: filter, selectedID: task, search: search)
+        route = .tasks
+    }
+
+    func openQuota(_ section: WorkbenchQuotaSection, selectedID: String? = nil, revealReset: Bool = false) {
+        self.selectedQuotaID = selectedID
+        quotaSection = section
+        resetRevealID = revealReset ? UUID() : nil
+        route = .quota
+    }
+
     var resetReady:Bool {
         let confirmedFresh = running && !snapshot.stale && (!((resetResult?.succeeded) ?? false) || snapshot.quotaAt >= (resetResult?.at ?? 0))
         return QuotaResetPolicy.canStart(accountKey:snapshot.accountKey,fresh:confirmedFresh,count:snapshot.resetCredits,busy:resetBusy,result:resetResult)
@@ -160,17 +329,21 @@ final class PulseModel: ObservableObject {
     var pendingResetID:String? {resetResult?.pendingID(for:snapshot.accountKey)}
     private func readResetReceipt() {
         guard !resetBusy,let key=snapshot.accountKey,QuotaResetPolicy.validAccount(key) else{return}
-        if resetResult?.accountKey != key {resetResult=nil}
-        let url=PulsePaths.data.appendingPathComponent("quota-reset-"+key+".json")
+        if let resetResult, resetResult.accountKey != key { self.resetResult = nil }
+        let url=dataDirectory.appendingPathComponent("quota-reset-"+key+".json")
+        let stamp = PulseFileStamp(url)
+        guard receiptAccount != key || receiptStamp != stamp else { return }
+        receiptAccount = key
+        receiptStamp = stamp
         if let data=try? Data(contentsOf:url),let candidate=try? JSONDecoder().decode(QuotaResetResult.self,from:data),candidate.accountKey==key,
-           candidate.uncertain || candidate.at >= (resetResult?.at ?? 0) {resetResult=candidate}
+           candidate.uncertain || candidate.at >= (resetResult?.at ?? 0), candidate != resetResult {resetResult=candidate}
     }
     func requestQuotaRefresh() {
-        guard monitoringAllowed else{return}
+        guard monitoringAllowed, running else{return}
         let now=Date().timeIntervalSince1970
         do {
             let data=try JSONSerialization.data(withJSONObject:["at":now])
-            try data.write(to:PulsePaths.data.appendingPathComponent("quota-refresh-request.json"),options:.atomic)
+            try data.write(to:dataDirectory.appendingPathComponent("quota-refresh-request.json"),options:.atomic)
             quotaRefreshRequestedAt=now
         } catch {self.error="无法请求刷新额度"}
     }
@@ -185,7 +358,7 @@ final class PulseModel: ObservableObject {
         let process=Process(),output=Pipe()
         process.executableURL=PulseRuntimePaths.resolve(python,resources:resources)
         process.currentDirectoryURL=resources.appendingPathComponent("backend")
-        process.arguments=["-B","-m","codex_pulse.quota_reset","--data-dir",PulsePaths.data.path,"--request-id",requestID,"--expected-account-key",accountKey,"--confirmed"]
+        process.arguments=["-B","-m","codex_pulse.quota_reset","--data-dir",dataDirectory.path,"--request-id",requestID,"--expected-account-key",accountKey,"--confirmed"]
         process.standardOutput=output;process.standardError=FileHandle.nullDevice
         process.terminationHandler={[weak self] ended in
             let data=output.fileHandleForReading.readDataToEndOfFile()
@@ -194,7 +367,7 @@ final class PulseModel: ObservableObject {
                 guard let self,self.resetChild === ended else{return}
                 self.resetBusy=false;self.resetChild=nil
                 self.resetResult=result ?? QuotaResetResult(requestID:requestID,accountKey:accountKey,state:"unknown",outcome:nil,message:"未取得操作结果，请沿用同一次请求确认。",at:Date().timeIntervalSince1970)
-                self.readResetReceipt();self.requestQuotaRefresh()
+                self.receiptAccount=nil;self.readResetReceipt();self.requestQuotaRefresh()
             }
         }
         do {resetBusy=true;resetChild=process;try process.run()}
@@ -205,14 +378,60 @@ final class PulseModel: ObservableObject {
         if let mode=PulseWindowMode(rawValue:id) {windows.present(mode,open:open)} else {open(id)}
         NSApp.activate(ignoringOtherApps:true)
     }
-    func setStickyPinned(_ pinned:Bool) {
-        do {lastConfig=try configuration.saveStickyPinned(pinned);stickyPinned=pinned;configurationNotice=nil}
-        catch {configurationNotice=error.localizedDescription}
+    func setStickyPinned(_ pinned: Bool) { saveDesktopSettings(["stickyPinned": pinned]) }
+
+    func previewDesktopSettings(_ changes: [String:Any]) {
+        pendingDesktop.merge(changes) { _, new in new }
+        applyDesktop(lastConfig["windowSettings"] as? [String:Any] ?? [:])
+        desktopSave?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.flushDesktopSettings() }
+        desktopSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
     }
-    func saveDesktopSettings(_ changes:[String:Any]) {
-        do {lastConfig=try configuration.saveWindowSettings(changes);applyConfig(lastConfig);configurationNotice=nil}
-        catch {configurationNotice=error.localizedDescription}
+
+    @discardableResult func flushDesktopSettings() -> Bool {
+        pendingDesktop.isEmpty || saveDesktopSettings([:])
     }
+
+    @discardableResult func saveDesktopSettings(_ changes: [String:Any]) -> Bool {
+        desktopSave?.cancel()
+        desktopSave = nil
+        let merged = pendingDesktop.merging(changes) { _, latest in latest }
+        pendingDesktop.removeAll()
+        do {
+            lastConfig = try configuration.saveWindowSettings(merged)
+            applyConfig(lastConfig)
+            if configurationNotice != nil { configurationNotice = nil }
+            return true
+        } catch {
+            applyDesktop(lastConfig["windowSettings"] as? [String:Any] ?? [:])
+            configurationNotice = error.localizedDescription
+            return false
+        }
+    }
+
+    func applyLook(_ changes: [String:Any]) {
+        let original = desktopPreferences
+        if saveDesktopSettings(changes) && original != desktopPreferences { previousLook = original }
+    }
+
+    func undoLook() {
+        guard let previousLook else { return }
+        if saveDesktopSettings(previousLook.appearanceValues) { self.previousLook = nil }
+    }
+
+    @discardableResult func saveLook(named name: String, replacing id: String? = nil) -> Bool {
+        guard flushDesktopSettings() else { return false }
+        let look = SavedLook(name: name, preferences: desktopPreferences, id: id ?? UUID().uuidString)
+        guard !look.name.isEmpty else { return false }
+        do {
+            lastConfig = try configuration.saveLook(look, replacing: id)
+            applyConfig(lastConfig)
+            configurationNotice = nil
+            return true
+        } catch { configurationNotice = error.localizedDescription; return false }
+    }
+
     func setStickySize(_ size:StickySize) {saveDesktopSettings(["stickySize":size.rawValue])}
     func setMiniDiameter(_ value:Double) {saveDesktopSettings(["miniDiameter":MiniRingSizing.normalized(value)])}
     func setMiniClickAction(_ action:MiniRingClickAction) {saveDesktopSettings(["miniClickAction":action.rawValue])}
@@ -221,7 +440,7 @@ final class PulseModel: ObservableObject {
         if updateConfig({$0["appearance"]=next.rawValue}) {applyConfig(lastConfig)}
     }
     func selectDevice(_ device:KeyboardDevice) {
-        guard !deviceInventory.isStale(),device.selectable,device.isVerified,!device.key.isEmpty else {error="该设备当前不可用于联动，请刷新设备列表。";return}
+        guard running, deviceInventory.status == "ready", !deviceInventory.isStale(),device.selectable,device.isVerified,!device.key.isEmpty, deviceInventory.devices.contains(device) else {error="该设备当前不可用于联动，请刷新设备列表。";return}
         guard flushSettings() else{return}
         do {
             lastConfig=try configuration.selectDevice(device.key,defaults:LightPreferences().dictionary)
@@ -229,8 +448,28 @@ final class PulseModel: ObservableObject {
             if monitoringAllowed {AmbientInput.shared.configure(false)}
         } catch {configurationNotice=error.localizedDescription}
     }
-    func rescanDevices() {_=updateConfig{$0["deviceScanRequest"]=Date().timeIntervalSince1970}}
+    func rescanDevices() {
+        guard running, deviceScanAt == nil else { return }
+        guard !isPreview else { deviceScanNotice = "示例模式不会连接真实键盘。"; return }
+        let now = Date().timeIntervalSince1970
+        guard updateConfig({ $0["deviceScanRequest"] = now }) else { return }
+        deviceScanAt = now
+        deviceScanNotice = nil
+        scanTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            guard let self, self.deviceScanAt == now else { return }
+            self.finishScan("设备列表未更新。请检查 G HUB 后重试。")
+        }
+    }
+
+    private func finishScan(_ note: String?) {
+        scanTimeout?.cancel()
+        scanTimeout = nil
+        deviceScanAt = nil
+        deviceScanNotice = note
+    }
     func openTask(_ task:PulseTask) {
+        guard !isPreview else { error = "示例会话仅供预览。"; return }
         guard let url=WorkbenchTasks.taskURL(for:task),NSWorkspace.shared.urlForApplication(toOpen:url) != nil else {error="未找到可打开该任务的 Codex 应用。";return}
         if !NSWorkspace.shared.open(url) {error="无法打开 Codex 任务，请检查 Codex 是否已安装。"}
     }
@@ -254,7 +493,7 @@ final class PulseModel: ObservableObject {
         let child=Process(),output=Pipe()
         child.executableURL=PulseRuntimePaths.resolve(python,resources:resources)
         child.currentDirectoryURL=resources.appendingPathComponent("backend")
-        child.arguments=["-B","-m","codex_pulse.attention","--configure","--confirmed","--data-dir",PulsePaths.data.path]
+        child.arguments=["-B","-m","codex_pulse.attention","--configure","--confirmed","--data-dir",dataDirectory.path]
         child.standardOutput=output;child.standardError=FileHandle.nullDevice
         child.terminationHandler={[weak self] process in
             let data=output.fileHandleForReading.readDataToEndOfFile()
@@ -276,13 +515,33 @@ final class PulseModel: ObservableObject {
             if monitoringAllowed {AmbientInput.shared.configure(inputRequested)}
         }
     }
-    func setMenuBarStyle(_ style:MenuBarIconStyle) {
-        var next=menuBarPreferences;next.style=style
-        if updateConfig({$0["menuBarSettings"]=next.dictionary}) {menuBarPreferences=next;statusBar?.update()}
+    func setMenuBarStyle(_ style: MenuBarIconStyle) { saveMenuBar("style", value: style.rawValue) }
+    func setMenuBarText(_ text: MenuBarText) { saveMenuBar("text", value: text.rawValue) }
+    private func saveMenuBar(_ key: String, value: String) {
+        if updateConfig({ config in
+            var settings = config["menuBarSettings"] as? [String: Any] ?? [:]
+            settings[key] = value
+            config["menuBarSettings"] = settings
+        }) { applyConfig(lastConfig) }
     }
     func setPreference<T>(_ path:WritableKeyPath<LightPreferences,T>,_ value:T) {
-        preferences[keyPath:path]=value
-        preferences.sleepAfterSeconds=max(preferences.sleepAfterSeconds,preferences.idleAfterSeconds+30)
+        updateLightPreferences { $0[keyPath:path] = value }
+    }
+    func selectPreset(_ preset: AmbientPreset) {
+        updateLightPreferences {
+            $0.ambientPreset = preset.id
+            $0.ambientPalette = preset.palette
+            $0.ambientProfile = preset.profile
+            $0.ambientPeriod = preset.period
+            $0.ambientZones = [:]
+        }
+    }
+    func updateLightPreferences(_ change: (inout LightPreferences) -> Void) {
+        var next = preferences
+        change(&next)
+        next.sleepAfterSeconds = max(next.sleepAfterSeconds, next.idleAfterSeconds + 30)
+        guard preferences != next else { return }
+        preferences = next
         settingsSave?.invalidate()
         settingsSave=Timer.scheduledTimer(withTimeInterval:0.25,repeats:false){[weak self] _ in Task{@MainActor in self?.flushSettings()}}
     }
@@ -318,7 +577,11 @@ final class PulseModel: ObservableObject {
         let process = Process()
         process.executableURL = PulseRuntimePaths.resolve(python, resources: resources)
         process.currentDirectoryURL = resources.appendingPathComponent("backend")
-        var args = ["-B","-m","codex_pulse.monitor","--parent",String(getpid()),"--data-dir",PulsePaths.data.path]
+        var args = ["-B","-m","codex_pulse.monitor","--parent",String(getpid()),"--data-dir",dataDirectory.path]
+        if let configured=info["PulseAntigravityCLI"] as? String {
+            let executable=PulseRuntimePaths.resolve(configured,resources:resources).standardizedFileURL.path
+            if FileManager.default.isExecutableFile(atPath:executable) {args += ["--antigravity-cli",executable]}
+        }
         if let node = info["PulseNode"] as? String { args += ["--node",PulseRuntimePaths.resolve(node, resources: resources).path] }
         process.arguments = args
         process.terminationHandler = { [weak self] ended in
@@ -331,7 +594,7 @@ final class PulseModel: ObservableObject {
                 }
             }
         }
-        let log = PulsePaths.data.appendingPathComponent("monitor.log")
+        let log = dataDirectory.appendingPathComponent("monitor.log")
         if !FileManager.default.fileExists(atPath:log.path) { FileManager.default.createFile(atPath:log.path,contents:nil) }
         if let handle = try? FileHandle(forWritingTo:log) {
             _ = try? handle.seekToEnd()
@@ -342,37 +605,57 @@ final class PulseModel: ObservableObject {
         do { try process.run();child=process;monitoringRequested=true;running=true;error=nil }
         catch { self.error = "后台启动失败：\(error.localizedDescription)" }
     }
-    func stop(){monitoringRequested=false;running=false;reminders?.dismissAll();AmbientInput.shared.configure(false);flushSettings();stopPreview();child?.terminate()}
+    func stop() {
+        flushDesktopSettings()
+        monitoringRequested = false
+        running = false
+        reminders?.dismissAll()
+        guard monitoringAllowed else { return }
+        AmbientInput.shared.configure(false)
+        if settingsSave != nil { flushSettings() }
+        if previewScene != nil || lastConfig["preview"] != nil { stopPreview() }
+        child?.terminate()
+    }
     func quit(){stop();NSApp.terminate(nil)}
 }
 
 struct Dashboard:View {
-    @ObservedObject var model:PulseModel
-    var body:some View {WorkbenchShell(model:model).preferredColorScheme(model.appearance.preferredScheme)}
+    let model: PulseModel
+    var body: some View { WorkbenchShell(model: model) }
 }
 
 @main
 struct CodexPulseApp: App {
     @NSApplicationDelegateAdaptor(PulseApplicationDelegate.self) private var appDelegate
     @StateObject private var model = PulseModel()
+    @StateObject private var initialWindow = InitialWindowGate()
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
         Window("Codex Pulse",id:"dashboard") {
             PulseDashboardWindow(model:model)
-                .onAppear {
+                .onAppear { initialWindow.didPresent() }
+                .onOpenURL { _ in NSApp.activate(ignoringOtherApps:true) }
+        }
+            .defaultSize(width:1280,height:820)
+            .onChange(of: phase, initial: true) { _, _ in
+                if appDelegate.reopen == nil {
                     appDelegate.reopen = {
                         model.statusBar?.openWindow?((model.windows.selected ?? .dashboard).rawValue)
                     }
                 }
-                .onOpenURL { _ in NSApp.activate(ignoringOtherApps:true) }
-        }
-            .defaultSize(width:1280,height:820)
+                initialWindow.schedule { openWindow(id: "dashboard") }
+            }
         Window("Codex Pulse 便签",id:"sticky") {
-            StickyDashboard(model:model)
-        }.defaultSize(width:344,height:384).windowResizability(.contentSize)
+            StickyDashboard(model:model).onAppear { initialWindow.didPresent() }
+        }.defaultSize(width:StickySize.standard.contentSize.width,height:StickySize.standard.contentSize.height)
+            .windowResizability(.contentSize)
         Window("Codex Pulse 设置",id:"settings") {
             PulseSettings(model:model).preferredColorScheme(model.appearance.preferredScheme)
+                .onAppear { initialWindow.didPresent() }
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 920, height: 700)
+        .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing:.appTermination) {Button("退出 Codex Pulse"){model.quit()}.keyboardShortcut("q",modifiers:.command)}
             CommandGroup(after:.windowArrangement) {
@@ -389,7 +672,7 @@ struct CodexPulseApp: App {
 
 struct PulseDashboardWindow: View {
     @Environment(\.openWindow) private var openWindow
-    @ObservedObject var model: PulseModel
+    let model: PulseModel
     var body: some View {
         Dashboard(model:model).background(WindowModeRegistration(mode:.dashboard,coordinator:model.windows).allowsHitTesting(false).accessibilityHidden(true)).onAppear {
             model.statusBar?.openWindow = { id in model.presentWindow(id,using:{openWindow(id:$0)}) }
@@ -403,6 +686,10 @@ final class PulseStatusBar: NSObject {
     private weak var model: PulseModel?
     private let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     var openWindow: ((String)->Void)?
+    private var displayedStyle: MenuBarIconStyle?
+    private var displayedQuota: MenuBarQuota?
+    private var displayedSummary: String?
+    private var displayedText: String?
     init(model: PulseModel) {
         self.model=model
         super.init()
@@ -413,36 +700,80 @@ final class PulseStatusBar: NSObject {
     }
     func update() {
         guard let model else { return }
-        let quota=MenuBarQuota(remaining:model.snapshot.primary?.remaining,stale:model.snapshot.stale)
-        item.button?.image=MenuBarIcon.image(style:model.menuBarPreferences.style,quota:quota)
-        item.button?.toolTip="Codex Pulse · "+quota.summary
-        item.button?.setAccessibilityLabel("Codex Pulse · "+quota.summary)
+        let style = model.menuBarPreferences.style
+        let quota = MenuBarQuota(remaining: model.snapshot.primary?.remaining, stale: !model.running || model.snapshot.stale)
+        if style != displayedStyle || (style == .waveformQuota && quota != displayedQuota) {
+            item.button?.image = MenuBarIcon.image(style: style, quota: quota)
+            displayedStyle = style
+            displayedQuota = quota
+        }
+        let current = model.running && !model.snapshot.taskSampleStale && model.snapshot.taskError == nil
+        let active = current ? model.snapshot.activeCount : nil
+        let attention = current ? model.snapshot.tasks.filter(TaskStatusFilter.attention.matches).count : nil
+        let text = model.menuBarPreferences.text.label(quota: quota, active: active, attention: attention)
+        if text != displayedText {
+            displayedText = text
+            item.button?.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
+            item.button?.attributedTitle = NSAttributedString(string: text.isEmpty ? "" : " " + text, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            ])
+        }
+        let tasks = current ? " · \(active ?? 0) 运行中 · \(attention ?? 0) 需要关注" : " · 任务待更新"
+        let summary = model.running ? quota.summary + tasks : "监控已暂停"
+        guard displayedSummary != summary else { return }
+        displayedSummary = summary
+        item.button?.toolTip = "Codex Pulse · " + summary
+        item.button?.setAccessibilityLabel("Codex Pulse · " + summary)
+    }
+
+    func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        guard let model else { return menu }
+        func add(_ title: String, _ action: Selector, _ symbol: String, to target: NSMenu? = nil) {
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            entry.target = self
+            entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            (target ?? menu).addItem(entry)
+        }
+        let quota = MenuBarQuota(remaining: model.snapshot.primary?.remaining, stale: !model.running || model.snapshot.stale)
+        let current = model.running && !model.snapshot.taskSampleStale && model.snapshot.taskError == nil
+        let attention = model.snapshot.tasks.filter(TaskStatusFilter.attention.matches).count
+        let summary = !model.running ? "监控已暂停" : quota.summary
+        add(summary + "  ·  查看额度", #selector(showQuota), "gauge.with.dots.needle.67percent")
+        if current && attention > 0 {
+            add("\(attention) 个会话需要关注", #selector(showAttention), "bell.badge")
+        }
+        add(current ? "任务  ·  \(model.snapshot.activeCount) 运行中" : "查看任务", #selector(showTasks), "list.bullet.rectangle")
+        menu.addItem(.separator())
+        add("打开 Codex Pulse", #selector(showDashboard), "macwindow")
+        add("打开便签模式", #selector(showSticky), "rectangle.on.rectangle")
+        add(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏" : "开启屏幕侧边栏", #selector(toggleSidebar), "sidebar.right")
+        add(model.lighting ? "关闭键盘状态灯" : "开启键盘状态灯", #selector(toggleLighting), "keyboard")
+        menu.addItem(.separator())
+        add("外观与布局…", #selector(showAppearance), "paintpalette")
+        add("设置…", #selector(showSettings), "gearshape")
+        let links = NSMenuItem(title: "相关链接", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        add("OpenAI 服务状态", #selector(openOpenAIStatus), "arrow.up.right", to: submenu)
+        add("Tibo 的 X 主页", #selector(openTibo), "arrow.up.right", to: submenu)
+        links.submenu = submenu
+        links.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
+        if !model.isPreview { menu.addItem(links) }
+        menu.addItem(.separator())
+        add("隐藏 Codex Pulse", #selector(hideApplication), "eye.slash")
+        add("退出", #selector(quit), "power")
+        return menu
     }
     @objc private func showMenu() {
-        guard let model else { return }
-        let menu=NSMenu()
-        func add(_ title:String,_ action:Selector) {
-            let entry=NSMenuItem(title:title,action:action,keyEquivalent:"")
-            entry.target=self;menu.addItem(entry)
-        }
-        add("打开 Codex Pulse",#selector(showDashboard))
-        add("打开便签模式",#selector(showSticky))
-        add(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏":"开启屏幕侧边栏",#selector(toggleSidebar))
-        let quota=MenuBarQuota(remaining:model.snapshot.primary?.remaining,stale:model.snapshot.stale)
-        let status=NSMenuItem(title:quota.summary,action:nil,keyEquivalent:"");status.isEnabled=false;menu.addItem(status)
-        menu.addItem(.separator())
-        add("打开 Tibo 的推特（X）",#selector(openTibo))
-        add("OpenAI 服务状态",#selector(openOpenAIStatus))
-        add("设置…",#selector(showSettings))
-        add(model.lighting ? "关闭键盘状态灯":"开启键盘状态灯",#selector(toggleLighting))
-        menu.addItem(.separator())
-        add("隐藏 Codex Pulse",#selector(hideApplication))
-        add("退出",#selector(quit))
-        // Route both mouse buttons through the native status-item menu.
-        item.menu=menu
+        update()
+        item.menu = makeMenu()
         item.button?.performClick(nil)
-        item.menu=nil
+        item.menu = nil
     }
+    @objc private func showQuota() { model?.openQuota(.windows); showDashboard() }
+    @objc private func showTasks() { model?.openTasks(); showDashboard() }
+    @objc private func showAttention() { model?.openTasks(.attention); showDashboard() }
+    @objc private func showAppearance() { model?.settingsCategory = .appearance; showSettings() }
     @objc private func hideApplication(){NSApp.hide(nil)}
     @objc private func showSticky(){openWindow?("sticky")}
     @objc private func toggleSidebar(){model?.toggleSidebar()}
@@ -485,11 +816,13 @@ struct InputAttentionNotice:View {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general="通用与外观", desktop="便签与侧边栏", input="隐私与诊断", widgets="小组件"
+    case general="通用", appearance="外观与布局", desktop="便签与侧边栏", reminders="提醒与通知", input="隐私与诊断", widgets="小组件"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .general: return "gearshape"
+        case .appearance: return "paintpalette"
+        case .reminders: return "bell.badge"
         case .desktop: return "sidebar.right"
         case .input: return "checkmark.shield"
         case .widgets: return "square.grid.2x2"
@@ -502,38 +835,56 @@ struct PulseSettings: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: PulseModel
     private var category:SettingsCategory {model.settingsCategory}
+    private var theme: PulseStyle { model.desktopPreferences.style }
     var body: some View {
-        HStack(spacing:0) {
-            VStack(alignment:.leading,spacing:8) {
-                Text("设置").font(.title2.bold()).padding(.bottom,18)
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("设置").font(.title2.bold()).padding(.horizontal, 10).padding(.bottom, 18)
                 ForEach(SettingsCategory.allCases) { item in
-                    Button { model.settingsCategory=item } label: {
-                        Label(item.rawValue,systemImage:item.icon)
-                            .frame(maxWidth:.infinity,alignment:.leading).padding(10)
-                            .background(category == item ? pulseMint.opacity(0.15):.clear,in:RoundedRectangle(cornerRadius:8))
-                    }.buttonStyle(.plain)
-                        .accessibilityAddTraits(category == item ? .isSelected:[])
+                    Button { model.settingsCategory = item } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: item.icon).frame(width: 20)
+                            Text(item.rawValue).fontWeight(category == item ? .semibold : .regular)
+                            Spacer(minLength: 0)
+                        }.frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).padding(.horizontal, 10)
+                            .foregroundStyle(category == item ? theme.accent : .primary)
+                            .background(category == item ? theme.accent.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(WorkbenchRowButtonStyle())
+                        .accessibilityAddTraits(category == item ? .isSelected : [])
                 }
                 Spacer()
-            }.padding(20).frame(width:185)
-            Divider()
+            }.padding(.horizontal, 10).padding(.vertical, 22).frame(width: 182)
+                .modifier(PulseNavigationSurface()).padding(.vertical, 12).padding(.leading, 12)
             ScrollView {
-                VStack(alignment:.leading,spacing:22) {
-                    Text(category.rawValue).font(.title2.bold())
-                    switch category {
-                    case .general: generalSettings
-                    case .desktop: DesktopSurfaceSettings(model:model)
-                    case .input: diagnosticSettings
-                    case .widgets: widgetSettings
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(category.rawValue).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    if let notice = model.configurationNotice {
+                        WorkbenchNotice(message: notice, symbol: "exclamationmark.triangle")
                     }
-                }.padding(26).frame(maxWidth:.infinity,alignment:.leading)
-            }
-        }.frame(width:820,height:700)
+                    switch category {
+                    case .general: generalSettings.workbenchCard()
+                    case .appearance: AppearanceSettings(model: model)
+                    case .desktop: DesktopSurfaceSettings(model: model)
+                    case .reminders:
+                        if let reminders = model.reminders {
+                            TaskReminderSettings(model: model, reminders: reminders).workbenchCard()
+                        }
+                        QuotaNotificationSettings(model: model).workbenchCard()
+                    case .input: diagnosticSettings
+                    case .widgets: widgetSettings.workbenchCard()
+                    }
+                }.padding(24).frame(maxWidth: 850, alignment: .leading).frame(maxWidth: .infinity)
+            }.id(category)
+        }.frame(minWidth: 830, idealWidth: 920, minHeight: 550, idealHeight: 700)
+            .background { PulseBackdrop().ignoresSafeArea(.container, edges: .top) }
+            .desktopAppearance(model.desktopPreferences)
+            .tint(theme.accent)
             .preferredColorScheme(model.appearance.preferredScheme)
             .onAppear {
-                model.statusBar?.openWindow = { id in model.presentWindow(id,using:{openWindow(id:$0)}) }
+                model.statusBar?.openWindow = { id in model.presentWindow(id, using: { openWindow(id: $0) }) }
                 model.sidebar?.start()
             }
+            .onDisappear { model.flushDesktopSettings() }
     }
     private var generalSettings: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -558,10 +909,24 @@ struct PulseSettings: View {
                         Text(style.title)
                         Spacer()
                         Image(systemName:model.menuBarPreferences.style == style ? "checkmark.circle.fill":"circle")
-                            .foregroundStyle(model.menuBarPreferences.style == style ? pulseMint:.secondary)
+                            .foregroundStyle(model.menuBarPreferences.style == style ? theme.accent:.secondary)
                     }.padding(12).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:9))
                 }.buttonStyle(.plain)
                     .accessibilityAddTraits(model.menuBarPreferences.style == style ? .isSelected:[])
+            }
+            Picker("图标旁的文字", selection: Binding(get: { model.menuBarPreferences.text }, set: { model.setMenuBarText($0) })) {
+                ForEach(MenuBarText.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented)
+            if model.menuBarPreferences.text != .none {
+                HStack(spacing: 10) {
+                    Text("示例").foregroundStyle(.secondary)
+                    Image(nsImage: MenuBarIcon.image(style: model.menuBarPreferences.style, quota: MenuBarQuota(remaining: 65, stale: false)))
+                    Text(model.menuBarPreferences.text.label(quota: MenuBarQuota(remaining: 65, stale: false), active: 3, attention: 1))
+                        .monospacedDigit()
+                    if model.menuBarPreferences.text != .remaining {
+                        Text("▶ 运行中  ·  ! 需要关注").foregroundStyle(.secondary)
+                    }
+                }.font(.callout)
             }
             Divider()
             HStack {
@@ -571,11 +936,26 @@ struct PulseSettings: View {
             HStack {
                 Label(model.running ? "监控运行中":"监控已暂停",systemImage:"waveform.path")
                 Spacer()
-                Button(model.running ? "暂停监控":"启动监控") { model.running ? model.stop():model.start() }
+                Button(model.running ? "暂停监控":"启动监控") {
+                    if model.isPreview { model.running.toggle() }
+                    else { model.running ? model.stop() : model.start() }
+                }
             }
-            if let reminders=model.reminders {Divider();TaskReminderSettings(model:model,reminders:reminders)}
             Divider()
-            QuotaNotificationSettings(model:model)
+            Stepper("连续同步失败 \(Int(model.desktopPreferences.quotaGraceMinutes)) 分钟后提示",
+                    value: Binding(get: { model.desktopPreferences.quotaGraceMinutes },
+                                   set: { model.saveDesktopSettings(["quotaGraceMinutes": $0]) }), in: 1...30, step: 1)
+                .help("尚无历史额度时立即提示。宽限期内保留上次额度。")
+            HStack {
+                Toggle("显示 Antigravity 额度", isOn: Binding(get: { model.desktopPreferences.antigravityEnabled },
+                       set: { model.saveDesktopSettings(["antigravityEnabled": $0]) }))
+                PulseInfo(title: "Antigravity 额度", message: "通过 Google Antigravity CLI（agy）的 /usage 读取 Gemini 与 Claude／GPT 的额度。未安装可用 CLI 时不会显示实时数据。")
+                Spacer()
+                if model.desktopPreferences.antigravityEnabled && model.running { Button("刷新") { model.requestQuotaRefresh() } }
+            }
+            if model.desktopPreferences.antigravityEnabled, let error = model.snapshot.antigravity?.error {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
     private var diagnosticSettings:some View {
@@ -594,7 +974,7 @@ struct PulseSettings: View {
                     if let error=model.error {Text(error).foregroundStyle(.orange)}
                     if let error=model.snapshot.taskError {Text(error).foregroundStyle(.orange)}
                     if let error=model.snapshot.quotaError {Text(error).foregroundStyle(.orange)}
-                    Button("查看监控日志") {NSWorkspace.shared.open(PulsePaths.data.appendingPathComponent("monitor.log"))}
+                    Button("查看监控日志") {NSWorkspace.shared.open(PulsePaths.data.appendingPathComponent("monitor.log"))}.disabled(model.isPreview)
                 }.font(.callout).padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }
             GroupBox("本机数据") {
@@ -610,7 +990,7 @@ struct PulseSettings: View {
         VStack(alignment:.leading,spacing:16) {
             Text("添加桌面／通知中心小组件").font(.headline)
             Text("右键桌面 → 编辑小组件 → 搜索 Codex Pulse。")
-            Button("刷新小组件") { model.refresh();WidgetCenter.shared.reloadAllTimelines() }
+            Button("刷新小组件") { model.refresh();WidgetCenter.shared.reloadAllTimelines() }.disabled(model.isPreview)
             Text("小组件由 macOS 安排刷新，可能有延迟。").font(.caption).foregroundStyle(.secondary)
         }.font(.callout)
     }

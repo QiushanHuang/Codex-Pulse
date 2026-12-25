@@ -40,6 +40,55 @@ struct WorkbenchStateTests {
         precondition(abs(chart.fraction(for:light)! - 10.0/9_000_000)<1e-12,"bar lengths share a zero baseline and one maximum")
         precondition(TaskTokenComparison(tasks:[zero]).fraction(for:zero)==0,"all-zero charts must not divide by zero")
         precondition(TaskTokenComparison(tasks:[]).maximum==nil)
+        let queue = WorkbenchTasks.overview([active, ended, failed, asyncQuestion])
+        precondition(queue.map(\.id) == [asyncQuestion.id, failed.id, active.id, ended.id],
+                     "A waiting question is actionable even while its turn continues running")
+        var browser = WorkbenchTaskBrowser()
+        browser.query = " Fix "
+        let counts = browser.counts(in: tasks + [asyncQuestion])
+        precondition(counts[.all] == 2 && counts[.active] == 1 && counts[.attention] == 1 && counts[.completed] == 0)
+        browser.filter = .attention
+        browser.clearSearch()
+        precondition(browser.query.isEmpty && browser.filter == .attention)
+        precondition(WorkbenchTasks.filtered([active, asyncQuestion]).first?.id == asyncQuestion.id)
+        precondition(WorkbenchRoute.allCases.map(\.shortcut) == ["1", "2", "3", "4", "5", "6"])
+        browser.query = "old search"
+        browser.open(.attention, selecting: asyncQuestion.id)
+        let visible = browser.results(in: tasks + [asyncQuestion])
+        browser.reconcile(with: visible)
+        precondition(browser.query.isEmpty && browser.filter == .attention && browser.selectedID == asyncQuestion.id)
+        browser.comparing = true
+        precondition(browser.order == .tokensDescending, "Comparison starts with the largest known totals")
+        browser.order = .tokensAscending
+        browser.comparing = false
+        precondition(browser.order == .activity, "Returning to the list restores its sort")
+        browser.comparing = true
+        precondition(browser.order == .tokensAscending)
+        browser.open(.active, selecting: ended.id)
+        browser.reconcile(with: browser.results(in: tasks))
+        precondition(!browser.comparing && browser.selectedID == active.id)
+        browser.reconcile(with: [])
+        precondition(browser.selectedID == nil)
+        let windows = [
+            QuotaWindow(id:"a",bucket:"other",name:"Other",label:"每日",used:99,remaining:1,reset:nil,burnRate:nil,hoursLeft:nil,history:[]),
+            QuotaWindow(id:"b",bucket:"codex",name:"Codex",label:"5 小时",used:10,remaining:90,reset:nil,burnRate:nil,hoursLeft:nil,history:[]),
+            QuotaWindow(id:"c",bucket:"codex",name:"Codex",label:"每周",used:20,remaining:80,reset:nil,burnRate:nil,hoursLeft:nil,history:[])
+        ]
+        var snapshot = PulseSnapshot.empty
+        precondition(!snapshot.hasWorkbenchTaskSample, "No first sample is distinct from an observed empty queue")
+        snapshot.generatedAt = 1
+        precondition(snapshot.hasWorkbenchTaskSample)
+        snapshot.taskError = "offline"
+        precondition(!snapshot.hasWorkbenchTaskSample)
+        snapshot.tasks = [active]
+        precondition(snapshot.hasWorkbenchTaskSample, "Retain previous task counts with a stale-data notice")
+        precondition(snapshot.workbenchWindow(selectedID: "missing") == nil)
+        snapshot.windows = windows
+        precondition(snapshot.workbenchWindow(selectedID: nil)?.id == "c", "Prefer the limiting Codex window")
+        precondition(snapshot.workbenchWindow(selectedID: "a")?.id == "a", "Respect an explicit secondary window selection")
+        precondition(snapshot.workbenchWindow(selectedID: "missing")?.id == "c")
+        snapshot.windows = [windows[0]]
+        precondition(snapshot.workbenchWindow(selectedID: nil)?.id == "a")
         let json = #"{"at":100,"status":"ready","message":"Ready","devices":[{"id":"runtime-1","key":"ghub:serial-1","name":"Logitech G913","model":"G913","provider":"ghub","connection":"LIGHTSPEED","state":"ACTIVE","support":"verified","reason":"Verified mapping","selectable":true,"layoutId":"g913-full","capabilities":["quota","keypad"]}],"selectedKey":"ghub:serial-1","activeKey":null}"#
         let inventory = try JSONDecoder().decode(DeviceInventory.self, from: Data(json.utf8))
         precondition(inventory.devices[0].isVerified && inventory.devices[0].selectable)

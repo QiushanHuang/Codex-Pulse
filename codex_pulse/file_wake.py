@@ -12,6 +12,7 @@ class FileWake:
         self.closed = False
         self.targets = {}
         self.handles = {}
+        self.fd_targets = {}
         self.queue = select.kqueue() if hasattr(select, 'kqueue') else None
         if self.queue:
             threading.Thread(target=self.run, daemon=True).start()
@@ -29,14 +30,21 @@ class FileWake:
             return
         with self.lock:
             targets = {Path(p) for p in paths}
-            self.targets = {p: self.targets.get(p, self.signature(p)) for p in targets}
-            watched = {p if p.exists() else p.parent for p in targets}
+            current = {p: self.signature(p) for p in targets}
+            # A rearm can close the old descriptor before its rename event
+            # arrives. Do not lose changes made since the last observation.
+            if any(p in self.targets and self.targets[p] != sig for p, sig in current.items()):
+                self.wake.set()
+            self.targets = current
+            watched = {}
+            for p, sig in current.items():
+                watched.setdefault(p if sig else p.parent, []).append(p)
             for p, (fd, identity) in list(self.handles.items()):
-                signature = self.signature(p)
+                signature = current[p] if p in current else self.signature(p)
                 if p not in watched or signature is None or signature[0] != identity:
                     os.close(fd)
                     del self.handles[p]
-            for p in watched - self.handles.keys():
+            for p in watched.keys() - self.handles.keys():
                 fd = None
                 try:
                     fd = os.open(p, os.O_RDONLY | getattr(os, 'O_EVTONLY', 0))
@@ -49,6 +57,7 @@ class FileWake:
                 except OSError:
                     if fd is not None:
                         os.close(fd)
+            self.fd_targets = {fd: watched[p] for p, (fd, _) in self.handles.items()}
 
     def run(self):
         while not self.closed:
@@ -57,9 +66,12 @@ class FileWake:
                 if events:
                     with self.lock:
                         changed = False
-                        for p, old in list(self.targets.items()):
+                        # A directory event is relevant only to missing targets
+                        # beneath it, not every open session or database.
+                        affected = {p for event in events for p in self.fd_targets.get(event.ident, ())}
+                        for p in affected:
                             new = self.signature(p)
-                            if new != old:
+                            if new != self.targets[p]:
                                 self.targets[p] = new
                                 changed = True
                     if changed:

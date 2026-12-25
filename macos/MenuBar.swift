@@ -10,16 +10,45 @@ enum MenuBarIconStyle: String, CaseIterable {
     }
 }
 
+enum MenuBarText: String, CaseIterable, Identifiable {
+    case none, remaining, activity, combined
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .none: return "仅图标"
+        case .remaining: return "剩余额度"
+        case .activity: return "任务"
+        case .combined: return "额度与任务"
+        }
+    }
+
+    func label(quota: MenuBarQuota, active: Int?, attention: Int?) -> String {
+        let remaining = quota.fraction.map { String(Int(($0 * 100).rounded())) + "%" } ?? "—"
+        let activity: String
+        if let active, let attention {
+            activity = attention > 0 ? "▶ \(active)  ! \(attention)" : "▶ \(active)"
+        } else { activity = "▶ —" }
+        switch self {
+        case .none: return ""
+        case .remaining: return remaining
+        case .activity: return activity
+        case .combined: return remaining + "  " + activity
+        }
+    }
+}
+
 struct MenuBarPreferences: Equatable {
     var style: MenuBarIconStyle
+    var text: MenuBarText
     init(_ values: [String: Any] = [:]) {
+        text = MenuBarText(rawValue: values["text"] as? String ?? "") ?? .none
         let saved = values["style"] as? String ?? ""
         style = saved == "battery" ? .waveformQuota : MenuBarIconStyle(rawValue: saved) ?? .waveform
     }
-    var dictionary: [String: Any] { ["style": style.rawValue] }
+    var dictionary: [String: Any] { ["style": style.rawValue, "text": text.rawValue] }
 }
 
-struct MenuBarQuota {
+struct MenuBarQuota: Equatable {
     let fraction: Double?
     init(remaining: Double?, stale: Bool) {
         if !stale, let remaining, remaining.isFinite {

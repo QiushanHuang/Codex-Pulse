@@ -5,6 +5,7 @@ struct AmbientLibraryPage: View {
     let onBack: () -> Void
     @State private var category = "all"
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var previewSource = "design"
     @State private var pagination = PresetPagination(itemCount: 0, pageSize: 3)
     @State private var locateAfterFiltering = false
@@ -25,11 +26,7 @@ struct AmbientLibraryPage: View {
         return pagination.visibleRange.compactMap { items.indices.contains($0) ? items[$0] : nil }
     }
     private func select(_ preset: AmbientPreset) {
-        model.setPreference(\.ambientPreset, preset.id)
-        model.setPreference(\.ambientPalette, preset.palette)
-        model.setPreference(\.ambientProfile, preset.profile)
-        model.setPreference(\.ambientPeriod, preset.period)
-        model.setPreference(\.ambientZones, [:])
+        model.selectPreset(preset)
         if let index = filtered.firstIndex(where: { $0.id == preset.id }) { pagination.reveal(index: index) }
     }
     private func requestSelection(_ preset: AmbientPreset) {
@@ -89,12 +86,15 @@ struct AmbientLibraryPage: View {
                     Text("\(filtered.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer()
                     Button { locateCurrent() } label: { Label("定位当前", systemImage: "scope") }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(pulseMint).disabled(current == nil)
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(model.desktopPreferences.style.accent).disabled(current == nil)
                         .help(current.map { "定位当前预设：\($0.name)" } ?? "当前预设不可用")
                 }.frame(height: 20)
                 HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Button { searchFocused = true } label: { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("搜索预设")
+                        .keyboardShortcut("f", modifiers: .command).help("搜索预设  ⌘F")
                     TextField("查找名称、颜色或效果", text: $query).textFieldStyle(.plain)
+                        .focused($searchFocused).onExitCommand { if query.isEmpty { searchFocused = false } else { query = "" } }
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("清除预设搜索").foregroundStyle(.secondary)
@@ -117,8 +117,7 @@ struct AmbientLibraryPage: View {
                     Spacer(minLength: 0)
                 }
                 pager.frame(height: 30)
-            }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).workbenchCard(inset: 12)
                 .onAppear {
                     pagination.update(itemCount: filtered.count, pageSize: pageSize)
                     revealCurrentIndex()
@@ -167,7 +166,7 @@ struct AmbientLibraryPage: View {
                 HStack(spacing: 6) {
                     Text(preset.name).font(.callout.weight(.semibold)).lineLimit(1)
                     Spacer(minLength: 0)
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(pulseMint) }
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(model.desktopPreferences.style.accent) }
                 }
                 HStack(spacing: 4) {
                     ForEach(Array((catalog.palettes[preset.palette]?.colors ?? []).enumerated()), id: \.offset) { _, hex in
@@ -178,8 +177,8 @@ struct AmbientLibraryPage: View {
                         .font(.system(size: 9)).foregroundStyle(.secondary)
                 }
             }.padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 62)
-                .background(selected ? pulseMint.opacity(0.10) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? pulseMint.opacity(0.65) : Color.primary.opacity(0.07), lineWidth: 1))
+                .background(selected ? model.desktopPreferences.style.accent.opacity(0.10) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? model.desktopPreferences.style.accent.opacity(0.65) : Color.primary.opacity(0.07), lineWidth: 1))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(preset.name + "，" + preset.description)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -209,12 +208,17 @@ struct AmbientLibraryPage: View {
                     if previewSource == "design" {
                         AmbientDesignPreview(model: model, previewWidth: previewWidth)
                     } else {
-                        AmbientKeyboardView(enabled: model.preferences.ambientEnabled && model.lightingActive, expectedDeviceKey: model.selectedDeviceKey, previewWidth: previewWidth)
+                        AmbientKeyboardView(enabled:(model.preferences.ambientEnabled || model.preferences.lowLight.enabled) && model.lightingActive,
+                                            expectedDeviceKey:model.selectedDeviceKey,previewWidth:previewWidth)
                     }
-                    if !model.lighting { Button("开启键盘联动") { model.saveLighting(true) }.disabled(!model.deviceReady) }
+                    if !model.lighting && model.deviceReady {
+                        Button("开启键盘联动") { model.saveLighting(true) }
+                    }
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 17) {
+                    AmbientLowLightSettings(model:model)
+                    Divider()
                     Text("自由组合").font(.headline)
                     AmbientSettingsView(model: model, compactControls: true)
                     Divider()
@@ -229,6 +233,6 @@ struct AmbientLibraryPage: View {
                     }.labelsHidden().accessibilityLabel("非功能区总亮度")
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        }.background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+        }.workbenchCard(inset: 0)
     }
 }

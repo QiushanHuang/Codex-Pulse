@@ -25,6 +25,25 @@ import Foundation
         precondition(UsageTimelineMetric.quota.points(report,quotaID:"").isEmpty)
         precondition(UsageTimelineMetric.tokens.points(nil,quotaID:"").isEmpty)
         precondition(report.tasks.first?.perMinute==120)
+        let q = UsageQuery(account: "first", window: window, task: "a", preset: "1h")
+        let newWindow = UsageTimeWindow.recent(3600, now: now.addingTimeInterval(30))
+        precondition(UsageQuery(account: "first", window: newWindow, task: "a", preset: "1h").canDisplay(q))
+        precondition(!UsageQuery(account: "second", window: window, task: "a", preset: "1h").canDisplay(q))
+        precondition(!UsageQuery(account: "first", window: window, task: "b", preset: "1h").canDisplay(q))
+        let custom = UsageQuery(account: "first", window: window, task: "", preset: "custom")
+        precondition(!UsageQuery(account: "first", window: newWindow, task: "", preset: "custom").canDisplay(custom))
+        let points = [10.0, 20.0, 40.0].map { UsageTimelinePoint(at: $0, value: 1) }
+        for t in stride(from: -20.0, to: 61.0, by: 0.2) {
+            precondition(points.closest(to: t)?.at == points.min(by: { abs($0.at - t) < abs($1.at - t) })?.at)
+        }
+        precondition(points.closest(to: .nan) == nil && [UsageTimelinePoint]().closest(to: 0) == nil)
+        let changed = String(decoding: raw, as: UTF8.self)
+            .replacingOccurrences(of: #""quotas":[]"#, with: #""quotas":[{"id":"a","label":"5h","points":[{"at":100,"value":1,"segment":0}]}]"#)
+            .replacingOccurrences(of: #","perMinute":60,"segment":0"#, with: #","segment":0"#)
+        let missing = try JSONDecoder().decode(UsageHistoryReply.self, from: Data(changed.utf8))
+        precondition(UsageTimelineMetric.quota.points(missing,quotaID:"").count == 1)
+        precondition(UsageTimelineMetric.quota.points(missing,quotaID:"b").isEmpty, "Never substitute a different quota window")
+        precondition(UsageTimelineMetric.tokenRate.points(missing,quotaID:"").isEmpty, "Do not fill a missing rate with zero")
         print("PASS: temporal zoom, pan, custom range, invalid selection, history decoding and units")
     }
 }
