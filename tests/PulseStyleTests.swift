@@ -38,7 +38,19 @@ import Foundation
             let prefs = DesktopPreferences(protected.merging(recipe.settings) { _, new in new })
             precondition(prefs.sidebarEnabled && prefs.antigravityEnabled && prefs.placementScreenID == "external")
             precondition(prefs.sidebarPosition == 0.12 && prefs.quotaGraceMinutes == 3 && !prefs.sidebarContent.shows(.tasks))
-            precondition(DesktopPreferences(prefs.appearanceValues).style == prefs.style)
+            // Applying a look merges appearance keys into the destination's
+            // window settings. Power policy belongs to the destination.
+            let look = SavedLook(name: recipe.title, preferences: prefs)
+            let values = look.appearance.appearanceValues
+            precondition(Set(protected.keys).isDisjoint(with: values.keys))
+            for pause in [false, true] {
+                var destination = protected
+                destination["pauseWhenLowPower"] = pause
+                let restored = DesktopPreferences(destination.merging(values) { _, new in new })
+                precondition(restored.style.pauseWhenLowPower == pause)
+                let expected = DesktopPreferences(destination.merging(recipe.settings) { _, new in new })
+                precondition(restored == expected, "Restoring a saved look must preserve unrelated settings")
+            }
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-look-tests-" + UUID().uuidString)
         let store = PulseConfigurationStore(directory: dir)
