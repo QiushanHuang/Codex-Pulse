@@ -7,7 +7,7 @@
   <a href="#english"><img src="docs/images/badges/english.svg" alt="English"></a>
   <a href="#中文"><img src="docs/images/badges/chinese.svg" alt="简体中文"></a>
   <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.3.0"><img src="docs/images/badges/version.svg" alt="v2.3.0"></a>
-  <img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon">
+  <a href="#get-started"><img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon"></a>
   <a href="LICENSE"><img src="docs/images/badges/mit.svg" alt="MIT"></a>
 </p>
 
@@ -148,7 +148,7 @@ open "build/desktop-preview/Codex Pulse Preview.app"
   <a href="#english"><img src="docs/images/badges/english.svg" alt="English"></a>
   <a href="#中文"><img src="docs/images/badges/chinese.svg" alt="简体中文"></a>
   <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.3.0"><img src="docs/images/badges/version.svg" alt="v2.3.0"></a>
-  <img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon">
+  <a href="#安装与首次启动"><img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon"></a>
   <a href="LICENSE"><img src="docs/images/badges/mit.svg" alt="MIT"></a>
 </p>
 
