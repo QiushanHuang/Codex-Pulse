@@ -100,6 +100,7 @@ class MonitorWorkerTests(unittest.TestCase):
                     watcher.return_value.set_paths.side_effect = arm
                     monitor.run(args)
                     self.assertIn(root/'config.json', watched[0])
+                    self.assertIn(root/'keyboard.json', watched[0])
                     self.assertIn(root/'quota-refresh-request.json', watched[0])
                     watcher.return_value.close.assert_called_once()
                     server.return_value.close.assert_called()

@@ -142,6 +142,7 @@ struct PulseStyle: Equatable {
     let showAccount: Bool
     let showTrend: Bool
     let queueLimit: Int
+    let automaticQueue: Bool
     let cornerRadius: Double
     let tintAmount: Double
 
@@ -165,6 +166,8 @@ struct PulseStyle: Equatable {
         showAccount = values["showAccount"] as? Bool ?? true
         showTrend = values["showTrend"] as? Bool ?? true
         queueLimit = Int(number("queueLimit", 6, 3...12).rounded())
+        // Retain an explicitly saved limit in older looks. New users can scroll all sessions.
+        automaticQueue = values["automaticQueue"] as? Bool ?? (values["queueLimit"] == nil)
         cornerRadius = number("cardRadius", 18, 6...26)
         tintAmount = number("glassTintAmount", 0.12, 0...0.5)
     }
@@ -181,7 +184,7 @@ struct PulseStyle: Equatable {
          "companionHex": customCompanion as Any? ?? NSNull(), "overviewLayout": layout.rawValue,
          "workbenchMaterial": material.rawValue, "motion": motion.rawValue, "compactRows": compactRows,
          "iconNavigation": iconNavigation, "showDevice": showDevice, "showAccount": showAccount,
-         "showTrend": showTrend, "queueLimit": queueLimit, "cardRadius": cornerRadius,
+         "showTrend": showTrend, "queueLimit": queueLimit, "automaticQueue": automaticQueue, "cardRadius": cornerRadius,
          "glassTintAmount": tintAmount, "pauseWhenLowPower":pauseWhenLowPower]
     }
 

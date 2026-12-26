@@ -11,6 +11,7 @@ struct RingSamplePosition {
 }
 
 struct MiniRingInteraction:NSViewRepresentable {
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.pulseStyle) private var theme
     @Environment(\.ringOuterColor) private var outerColor
     @Environment(\.ringInnerColor) private var innerColor
@@ -38,6 +39,7 @@ struct MiniRingInteraction:NSViewRepresentable {
         view.outerTint=NSColor(outerColor);view.innerTint=NSColor(innerColor);view.transparency=transparency;view.material=material;view.style=style
         view.backgroundTone=backgroundTone
         view.theme=theme
+        view.precision = precision
         let appearance=style == .glass && backgroundTone != .system ? NSAppearance(named:.darkAqua):nil
         if view.appearance?.name != appearance?.name {view.appearance=appearance}
         view.remaining=fresh ? remaining:nil;view.warnsInRed=warnsInRed
@@ -71,6 +73,7 @@ struct MiniRingInteraction:NSViewRepresentable {
 }
 
 final class MiniRingInteractionView:NSView {
+    var precision: QuotaPrecision = .automatic { didSet { if precision != oldValue { invalidateRing() } } }
     var theme = PulseStyle() {didSet{ if theme != oldValue { configureGlass() } }}
     var outerTint=NSColor(pulseMint) {didSet{if outerTint != oldValue {invalidateRing()}}}
     var innerTint=NSColor(pulseCredit) {didSet{if innerTint != oldValue {invalidateRing()}}}
@@ -184,7 +187,7 @@ final class MiniRingInteractionView:NSView {
             }
             text.draw(at:NSPoint(x:bounds.midX-text.size().width/2,y:y-text.size().height/2))
         }
-        let percent=remaining.map{String(format:"%.0f",$0)} ?? "—"
+        let percent = precision.number(remaining)
         let mainText=center == .credit ? creditText:center == .percentage ? percent:resetCreditText
         let mint=outerTint
         let color=center == .percentage ? mint:purple
@@ -192,7 +195,7 @@ final class MiniRingInteractionView:NSView {
         label(mainText,at:bounds.midY+(showUnit ? diameter*0.12:0),size:diameter*(center == .credit ? 0.20:0.27),color:mainText == "—" ? .secondaryLabelColor:color)
         if showUnit {
             label(center == .credit ? "credit":"次重置",at:bounds.midY-diameter*0.04,size:max(8,diameter*0.095),color:color)
-            label("额度 "+percent,at:bounds.midY-diameter*0.19,size:max(8,diameter*0.11),color:mint)
+            label(precision.percent(remaining),at:bounds.midY-diameter*0.19,size:max(8,diameter*0.11),color:mint)
         }
 
 

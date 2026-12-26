@@ -2,7 +2,7 @@
 
 [English](#english) · [操作指南](../user-guide.md#中文) · [更新记录](../../CHANGELOG.md)
 
-**2026-12-26 · main 分支，尚未打包发布。** 以下是相对 v2.2.1 的源码变化。[稳定版下载](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1)保持不变。
+**开发记录 · 2026-12-26**　以下是 v2.3.0 开发期间的工作台和桌面外观说明。[正式更新说明与下载](v2.3.0.md)涵盖后续的窗口修复和 G913 直连。
 
 ## 先试这三件事
 
@@ -40,7 +40,7 @@ macOS 26 起使用原生液态玻璃。旧系统使用兼容材质。系统“�
 
 ## Workbench and desktop customization
 
-**December 26, 2026 · Unreleased on main.** These source changes follow v2.2.1. The [stable DMG and ZIP](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1) remain unchanged.
+**Development notes · December 26, 2026.** The workbench changes below shipped with [v2.3.0](v2.3.0.md#english), together with the subsequent window fixes and optional G913 direct mode.
 
 ### What to try
 

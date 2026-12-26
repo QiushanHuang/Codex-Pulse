@@ -25,14 +25,16 @@ struct SidebarQuotaReadout: Identifiable {
     }
 
     var accessibilityName: String { id == "codex" ? name : "Antigravity · " + name }
-    var centerNumber: String {
-        DesktopQuotaValue(remaining: (weekly ?? fiveHour)?.remaining, fresh: true).number
+    var centerNumber: String { centerNumber(precision: .automatic) }
+
+    func centerNumber(precision: QuotaPrecision) -> String {
+        precision.number((weekly ?? fiveHour)?.remaining)
     }
 
-    func summary(showReset: Bool) -> String {
+    func summary(showReset: Bool, precision: QuotaPrecision = .automatic) -> String {
         let values = [("每周", weekly), ("5 小时", fiveHour)].compactMap { label, window -> String? in
             guard let window, window.remaining.isFinite else { return nil }
-            let number = DesktopQuotaValue(remaining: window.remaining, fresh: true).number
+            let number = precision.number(window.remaining)
             var line = "\(label)剩余百分之\(number)"
             if showReset, let reset = window.reset, reset > 0 {
                 line += " · " + Date(timeIntervalSince1970: reset).formatted(date: .abbreviated, time: .shortened) + " 重置"
@@ -41,10 +43,6 @@ struct SidebarQuotaReadout: Identifiable {
         }
         return values.isEmpty ? "额度待更新" : values.joined(separator: "\n")
     }
-}
-
-private func quotaPercent(_ value: Double) -> String {
-    value.isFinite ? String(format: "%.0f%%", min(100, max(0, value))) : "—"
 }
 
 struct SidebarQuotaPanel: View {
@@ -58,6 +56,7 @@ struct SidebarQuotaPanel: View {
     var close: () -> Void = {}
     @Environment(\.ringOuterColor) private var outer
     @Environment(\.ringInnerColor) private var inner
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.colorScheme) private var scheme
     private var ink: Color { scheme == .dark ? Color(white: 0.96) : Color(white: 0.11) }
     private var floatsOnGlass: Bool { layout.showsDials && style == .glass }
@@ -121,7 +120,8 @@ struct SidebarQuotaPanel: View {
     }
 
     private func ringTile(_ row: SidebarQuotaReadout) -> some View {
-        VStack(spacing: 4) {
+        let summary = row.summary(showReset: showReset, precision: precision)
+        return VStack(spacing: 4) {
             DesktopGlassSurface(style: style, radius: 32) {
                 SidebarQuotaDial(row:row,outer:outer,inner:inner,diameter:64)
             }.frame(width: 64, height: 64)
@@ -131,13 +131,14 @@ struct SidebarQuotaPanel: View {
                 .background { if floatsOnGlass { Capsule().fill(ink.opacity(0.08)) } }
         }
         .padding(.vertical, 2)
-        .help(row.accessibilityName + "\n" + row.summary(showReset: showReset))
+        .help(row.accessibilityName + "\n" + summary)
         .accessibilityElement(children: .ignore).accessibilityLabel(row.accessibilityName)
-        .accessibilityValue(row.summary(showReset: showReset))
+        .accessibilityValue(summary)
     }
 
     private func barTile(_ row: SidebarQuotaReadout) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let summary = row.summary(showReset: showReset, precision: precision)
+        return VStack(alignment: .leading, spacing: 5) {
             Text(row.name).font(.system(size: 12, weight: .semibold))
             bar("每周", value: row.weekly?.remaining, tint: outer)
             if let short = row.fiveHour { bar("5 小时", value: short.remaining, tint: inner) }
@@ -145,9 +146,9 @@ struct SidebarQuotaPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9).padding(.vertical, 7)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
-        .help(row.accessibilityName + "\n" + row.summary(showReset: showReset))
+        .help(row.accessibilityName + "\n" + summary)
         .accessibilityElement(children: .ignore).accessibilityLabel(row.accessibilityName)
-        .accessibilityValue(row.summary(showReset: showReset))
+        .accessibilityValue(summary)
     }
 
     private func bar(_ name: String, value: Double?, tint: Color) -> some View {
@@ -159,8 +160,9 @@ struct SidebarQuotaPanel: View {
                     Capsule().fill(tint).frame(width: geometry.size.width * fraction)
                 }
             }.frame(height: 4)
-            Text(DesktopQuotaValue(remaining: value, fresh: true).number)
-                .monospacedDigit().frame(width: 28, alignment: .trailing)
+            Text(precision.number(value))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                .frame(width: precision == .whole ? 28 : 42, alignment: .trailing)
         }.font(.system(size: 10, weight: .medium))
     }
 }
@@ -171,6 +173,7 @@ struct AntigravityQuotaList: View {
     var showReset = true
     @Environment(\.ringOuterColor) private var outer
     @Environment(\.ringInnerColor) private var inner
+    @Environment(\.quotaPrecision) private var precision
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -183,7 +186,7 @@ struct AntigravityQuotaList: View {
                             let title = window.id == "weekly" ? "每周" : "5 小时"
                             let tint = window.id == "weekly" ? outer : inner
                             VStack(alignment: .leading, spacing: 4) {
-                                LabeledContent(title, value: quotaPercent(window.remaining))
+                                LabeledContent(title, value: precision.percent(window.remaining))
                                     .font(.caption).monospacedDigit()
                                 WorkbenchMeter(fraction: window.remaining / 100, tint: tint)
                                 if showReset, let reset = window.reset, reset > 0 {
@@ -228,18 +231,21 @@ struct SidebarQuotaDial:View {
     let inner:Color
     let diameter:CGFloat
     var showsStaticDots=false
+    @Environment(\.quotaPrecision) private var precision
 
     var body:some View {
         let weekly=DesktopQuotaValue(remaining:row.weekly?.remaining,fresh:true).fraction
+        let number = row.centerNumber(precision: precision)
+        let withDots = row.fiveHour != nil || showsStaticDots
+        let wide = number.count > 3
         ZStack {
             SidebarQuotaStroke(fraction:weekly,tint:outer,diameter:diameter)
-            if row.fiveHour != nil || showsStaticDots {
-                dots.padding(diameter*12/64)
+            if withDots {
+                // Leave the center free for up to six characters even on the 44 pt rail.
+                dots.padding(diameter * (wide ? 10 : 12) / 64)
             }
-            Text(row.centerNumber)
-                .font(.system(size:diameter*0.32,weight:.semibold,design:.rounded)).monospacedDigit()
-                .foregroundStyle(row.centerNumber=="—" ? Color.secondary:row.weekly != nil ? outer:inner)
-                .minimumScaleFactor(0.65).lineLimit(1).padding(diameter*0.18)
+            SidebarDialNumber(number: number, diameter: diameter, withDots: withDots)
+                .foregroundStyle(number == "—" ? Color.secondary : row.weekly != nil ? outer : inner)
         }.frame(width:diameter,height:diameter)
     }
 
@@ -259,5 +265,19 @@ struct SidebarQuotaDial:View {
                 context.fill(path,with:.color(tint))
             }
         }
+    }
+}
+
+struct SidebarDialNumber: View {
+    let number: String
+    let diameter: CGFloat
+    var withDots = false
+
+    var body: some View {
+        Text(number)
+            .font(.system(size: diameter * 0.32, weight: .semibold, design: .rounded))
+            .fontWidth(number.count >= 5 ? .condensed : .standard)
+            .monospacedDigit().lineLimit(1).allowsTightening(true).minimumScaleFactor(0.38)
+            .frame(width: diameter * (withDots ? 0.59 : 0.70))
     }
 }

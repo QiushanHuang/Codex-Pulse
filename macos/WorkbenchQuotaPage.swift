@@ -6,6 +6,8 @@ struct WorkbenchQuotaPage: View {
     @Binding var section: WorkbenchQuotaSection
     @Binding var selectedID: String?
     @State private var refreshPending = false
+    @State private var showPrecision = false
+    @Environment(\.quotaPrecision) private var precision
     private var snapshot: PulseSnapshot { model.snapshot }
     private var stale: Bool { !model.running || snapshot.stale }
     @Environment(\.pulseStyle) private var theme
@@ -15,6 +17,15 @@ struct WorkbenchQuotaPage: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     WorkbenchHeader(title: "额度与用量")
+                    if section != .account {
+                        Button { showPrecision.toggle() } label: {
+                            Label("小数位 · " + precision.title, systemImage: "percent")
+                        }
+                        .accessibilityHint("分别调整总览与详情、侧边栏、便签与圆环的额度小数位")
+                        .popover(isPresented: $showPrecision, arrowEdge: .bottom) {
+                            QuotaPrecisionPanel(model: model) { showPrecision = false }
+                        }
+                    }
                     if section == .windows { refreshButton }
                 }
                 Picker("查看内容", selection: $section) {
@@ -124,8 +135,9 @@ struct WorkbenchQuotaPage: View {
                 }
             }
             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text("\(window.remaining, specifier: "%.0f")%")
+                Text(precision.percent(window.remaining))
                     .font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.76)
                 Text(stale ? "上次剩余" : "剩余").font(.callout).foregroundStyle(.secondary)
             }
             WorkbenchMeter(fraction: window.remaining / 100, tint: tint)
@@ -135,11 +147,36 @@ struct WorkbenchQuotaPage: View {
     }
 }
 
+struct QuotaPrecisionPanel: View {
+    @ObservedObject var model: PulseModel
+    let close: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Text("额度小数位").font(.headline)
+                Spacer()
+                Text("示例 74.26%").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(QuotaSurface.allCases) { surface in
+                QuotaPrecisionPicker(model: model, surface: surface)
+            }
+            Divider()
+            Text("自动模式最多显示两位小数。来源只提供整数时，选 1 位或 2 位会在末尾补零。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("完成", action: close).keyboardShortcut(.defaultAction)
+            }
+        }.padding(18).frame(width: 466)
+    }
+}
+
 private struct QuotaWindowTrend: View {
     let quota: QuotaWindow
     let stale: Bool
     let sampledAt: Double
     @State private var inspectedAt: Date?
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.pulseStyle) private var theme
     private var tint: Color { stale ? .secondary : theme.accent }
     private var inspectedPoint: QuotaPoint? {
@@ -154,7 +191,7 @@ private struct QuotaWindowTrend: View {
                 PulseInfo(title: "额度趋势", message: "图中为本机观测到的剩余百分比。选择图上的位置可查看采样值。消耗速度和耗尽时间根据近期连续观测估算。")
                 Spacer()
                 if let point = inspectedPoint {
-                    Text("\(workbenchDate(point.at)) · \(point.remaining, specifier: "%.1f")%")
+                    Text("\(workbenchDate(point.at)) · \(precision.percent(point.remaining))")
                         .font(.caption.monospacedDigit())
                 } else {
                     Text("\(quota.history.count) 次采样").font(.caption).foregroundStyle(.secondary)
@@ -168,11 +205,17 @@ private struct QuotaWindowTrend: View {
             }
             Divider()
             HStack(alignment: .top, spacing: 14) {
-                statistic("已使用", String(format: "%.1f%%", quota.used))
+                statistic("已使用", precision.percent(quota.used))
                 statistic("近期消耗速度", estimate(quota.burnRate, format: "%.1f 百分点 / 小时"))
                 statistic("预计耗尽", estimate(quota.hoursLeft, format: "约 %.1f 小时后"))
             }
-            Text("最近采样 \(workbenchDate(sampledAt, includeYear: true))").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text("最近采样 \(workbenchDate(sampledAt, includeYear: true))")
+                if (precision == .one || precision == .two) && quota.remaining.rounded() == quota.remaining {
+                    Spacer()
+                    Text("本次采样为整数，小数位已补零")
+                }
+            }.font(.caption).foregroundStyle(.secondary)
         }.workbenchCard()
     }
 
@@ -197,14 +240,14 @@ private struct QuotaWindowTrend: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: [scale.lower, (scale.lower + scale.upper) / 2, scale.upper]) { value in
                 AxisGridLine()
-                AxisValueLabel() {
-                    if let number = value.as(Double.self) { Text(number.formatted(.number.precision(.fractionLength(0...1))) + "%") }
+                AxisValueLabel(anchor: .trailing) {
+                    if let number = value.as(Double.self) { Text(precision.percent(number)) }
                 }
             }
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 5)) { tick in
-                AxisValueLabel() {
+                AxisValueLabel(anchor: .top) {
                     if let at = tick.as(Date.self) { Text(at, format: .dateTime.locale(Locale(identifier: "zh_CN")).hour().minute()) }
                 }
             }

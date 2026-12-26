@@ -352,7 +352,7 @@ def run(args):
                 snapshot['tasks'] = []
             # Configuration and manual refresh must still work without a task database.
             watcher.set_paths(task_reader.watched_paths | {
-                config_path, directory / 'task-attention.json', directory / 'quota-refresh-request.json'})
+                config_path, directory / 'keyboard.json', directory / 'task-attention.json', directory / 'quota-refresh-request.json'})
             got_quota = False
             while True:
                 try:
@@ -411,7 +411,8 @@ def run(args):
                     if remote is not None:
                         remote.invalidate()
             now = time.time()
-            settings = read_json(config_path).get('windowSettings', {})
+            config = read_json(config_path)
+            settings = config.get('windowSettings', {})
             enabled = antigravity_enabled(settings)
             if enabled != antigravity_active or (enabled and manual_refresh):
                 antigravity_active = enabled
@@ -430,7 +431,8 @@ def run(args):
             snapshot['events'] = [e for e in snapshot['events'] if now-e['at'] < 86400][-20:]
             snapshot['keyboard'] = load(directory / 'keyboard.json', {'status': 'off', 'message': '灯光未启动'})
             if keyboard and keyboard.poll() is not None:
-                snapshot['keyboard'] = {'status': 'error', 'message': '灯光进程已退出；请重新启动监控'}
+                snapshot['keyboard'] = {'status': 'error', 'message': '灯光进程已退出；请重新启动监控',
+                                        'provider': 'hidpp' if config.get('keyboardProvider') == 'hidpp' else 'ghub'}
             publisher.publish(snapshot)
             if args.once and ((quota_seen and not sampler.is_alive()) or time.monotonic()>deadline):
                 print(json.dumps(snapshot, ensure_ascii=False))

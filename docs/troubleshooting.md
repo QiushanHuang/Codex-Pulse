@@ -6,7 +6,7 @@
 
 ## First launch
 
-The v2.2.1 arm64 download is ad-hoc signed, not signed with a Developer ID certificate
+The v2.3.0 arm64 download is ad-hoc signed, not signed with a Developer ID certificate
 and not Apple-notarized. Verify its SHA-256 against the same release's checksums, copy
 the app into Applications and attempt to open it. If macOS blocks it, look in System
 Settings → Privacy & Security for Open Anyway and confirm only for the downloaded
@@ -32,12 +32,13 @@ do not use that bundle. A source build is an alternative if you have the build t
 | Background exited / already running | Quit duplicate copies; inspect `monitor.log`; reopen once the old monitor has exited |
 | Widget absent or delayed | Launch the installed app once, reopen Edit Widgets; system scheduling and ad-hoc extension policy may still delay/prevent availability |
 | Keyboard discovered but disabled | Verify exact model/layout; discovery is broader than supported control |
-| No lighting | Start G HUB, turn off onboard mode, use LIGHTSPEED/USB, select the device and enable linking; Bluetooth is not verified |
+| Direct mode unavailable | Quit G HUB, wake the full-size G913 on LIGHTSPEED, then rescan. If release is uncertain, turn linking off and power-cycle the keyboard. |
+| No lighting in G HUB mode | Start G HUB, turn off onboard mode, use LIGHTSPEED/USB, select the device and enable linking; Bluetooth is not verified |
 | Another preview is active | Stop the other lighting tool first; Pulse does not silently steal an unknown preview |
 | Typing has no effect | Use a reactive preset, enable ordinary keyboard response and check actual listener status/counters in Privacy & Diagnostics |
 | Permission enabled but listener fails after update | Quit/reopen; if identity changed, replace the old Input Monitoring entry with the current installed app |
 | Dim lights | Check global × region brightness, idle dimming and G HUB settings; compare the five-second white self-test |
-| Window seems missing | Check the menu bar; sticky and workbench modes intentionally hide each other |
+| Window seems missing | Click the waveform on the desired display and choose 在此屏打开便签 or 将侧边栏移至此屏. To detach a docked ring, drag the edge handle onto your desktop. |
 
 Input Monitoring status is established by the running app, not inferred from an old
 checkbox. Secure Input may temporarily block events. G HUB's private local interface
@@ -68,7 +69,7 @@ checked on a newer Apple Silicon Mac, not a clean macOS 14 installation.
 
 ### 首次打开
 
-v2.2.1 arm64 包为 ad-hoc 签名，没有 Developer ID 证书，也未经 Apple 公证。
+v2.3.0 arm64 包为 ad-hoc 签名，没有 Developer ID 证书，也未经 Apple 公证。
 核对同一 Release 的 SHA-256，复制到应用程序后尝试打开。
 如被阻止，在系统设置 → 隐私与安全性中查找“仍要打开”，只确认你主动下载的 Pulse。
 不同 macOS 和管理策略可能没有相同入口；受管理设备可能需要管理员处理。
@@ -90,12 +91,13 @@ codesign --verify --deep --strict "/Applications/Codex Pulse.app"
 | 后台退出或已被占用 | 退出重复副本，查看 `monitor.log`，旧进程退出后再启动 |
 | 没有小组件或更新慢 | 启动安装后的应用再打开小组件面板；系统调度及 ad-hoc 扩展策略仍可能延迟或阻止显示 |
 | 发现键盘但无法选择 | 核对型号与布局；发现范围大于支持控制的范围 |
-| 没有灯光 | 检查 G HUB、板载模式、LIGHTSPEED/USB、设备选择和联动开关；蓝牙未验证 |
+| 直连不可用 | 退出 G HUB，切到 LIGHTSPEED，按 Shift 唤醒 G913 后重新查找。若控制权归还未确认，关闭联动并重启原键盘。 |
+| G HUB 模式没有灯光 | 检查 G HUB、板载模式、LIGHTSPEED/USB、设备选择和联动开关；蓝牙未验证 |
 | 已有其他预览 | 先关闭其他灯光工具，Pulse 不会强行接管未知预览 |
 | 打字没有效果 | 选择交互预设、开启普通按键响应，查看隐私诊断中的实际监听与计数 |
 | 更新后开关已开启但监听失败 | 退出重开；若身份变化，移除旧输入监控条目并添加当前应用 |
 | 灯光很暗 | 检查全局×分区亮度、空闲降亮与 G HUB，用五秒白光自检比较 |
-| 窗口消失 | 从菜单栏打开；便签与工作台按设计互斥显示 |
+| 窗口消失 | 点击目标屏幕上的菜单栏波形，选「在此屏打开便签」或「将侧边栏移至此屏」。如果圆环已停靠，把侧边入口拖入桌面即可恢复。 |
 
 安全输入可能暂时阻止按键事件，G HUB 更新可能改变私有接口。
 恢复仍失败时，请报告版本、键盘型号/连接方式和已脱敏的诊断输出。

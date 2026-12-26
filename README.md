@@ -1,94 +1,82 @@
+<p align="center"><img src="assets/branding/codex-pulse-logo-v3.png" width="84" alt="Codex Pulse"></p>
+<h1 align="center">Codex Pulse</h1>
+<p align="center">
+  <strong>See which Codex sessions need you and how much quota is left, right from the Mac menu bar.</strong><br>
+  在 Mac 菜单栏看谁在等你回复、额度还剩多少，点一下回到对应的 Codex 会话。
+</p>
+
+<p align="center">
+  <a href="#english">English</a> · <a href="#中文">简体中文</a> ·
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.3.0">v2.3.0</a> · macOS 14+ · Apple Silicon · <a href="LICENSE">MIT</a>
+</p>
+<p align="center">
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.dmg"><strong>Download DMG · 下载安装包</strong></a>　·　
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.zip">ZIP</a>　·　
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/SHA256SUMS.txt">SHA-256</a>　·　
+  <a href="docs/releases/v2.3.0.md">Release notes · 更新说明</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/branding/pulse-tour.png">
+    <img src="assets/branding/pulse-tour.gif" width="100%" alt="Tasks, quota history, moving a sticky ring between displays, and optional keyboard lighting · 任务、额度趋势、多屏便签和可选键盘灯效">
+  </picture><br>
+  <sub>Illustration with sample data · 动画使用示例数据　<a href="assets/branding/pulse-tour.png">Still image · 静态图</a></sub>
+</p>
+
 <a id="english"></a>
 
-# Codex Pulse
+## English
 
-[![English](https://img.shields.io/badge/Language-English-24292f)](#english)
-[![简体中文](https://img.shields.io/badge/语言-简体中文-1677ff)](#中文)
+When several Codex sessions are running, the important question is often **which one is waiting for me?** Pulse puts that count in the menu bar. Open the list, pick a session and press **⌘O** to return to it. The interface is in Simplified Chinese. All monitoring views work without a keyboard connection.
 
-[![Release](https://img.shields.io/github/v/release/QiushanHuang/Codex-Pulse)](https://github.com/QiushanHuang/Codex-Pulse/releases)
-[![CI](https://github.com/QiushanHuang/Codex-Pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/QiushanHuang/Codex-Pulse/actions/workflows/ci.yml)
-[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111827)](https://github.com/QiushanHuang/Codex-Pulse/releases/latest)
-[![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-arm64-5ee8ba)](https://github.com/QiushanHuang/Codex-Pulse/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+### Install and open
 
-![Codex Pulse: your Codex activity, at a glance](assets/branding/banner.svg)
+1. Download the DMG or ZIP for an **Apple Silicon Mac running macOS 14 or later**. Compare `shasum -a 256 Codex-Pulse-v2.3.0-macos-arm64.dmg` with the matching line in [SHA256SUMS.txt](https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/SHA256SUMS.txt). Use the ZIP filename if you chose that archive.
+2. Quit any running copy of Pulse. Drag **Codex Pulse.app** into **Applications**. Both packages include Python and Node.js.
+3. Sign in to Codex, start Pulse and click its waveform in the menu bar. Pulse can discover the CLI bundled with Codex or ChatGPT, or an accessible `codex` executable.
 
-**Monitor Codex tasks and quota from the Mac menu bar.** See which sessions need a reply, check when your quota resets, and jump back to the right conversation. The workbench, desktop cards and widgets work without a keyboard connection.
+The download is **ad-hoc signed and has no Apple notarization**. If macOS blocks it, verify the download and follow the [first-launch guide](docs/troubleshooting.md#first-launch). A change of signing identity may require Input Monitoring permission again.
 
-[Download v2.2.1 for Apple Silicon](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1) · [Try the source preview](#try-the-source-preview) · [What changed](docs/releases/unreleased.md#english) · [User guide](docs/user-guide.md)
+### Pick a view
 
-> **On `main`** you can switch between three overview layouts, save your own color combinations and use a horizontal quota strip. These changes are available from source. The [v2.2.1 download](docs/releases/v2.2.1.md) predates them.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/quota-first-dark.png">
-  <img src="docs/images/overview-light.png" alt="Codex Pulse overview showing tasks waiting for input, running sessions, and five-hour and weekly quota">
-</picture>
-
-*The screenshots use synthetic data. The app interface is in Simplified Chinese. Both English and Chinese guides are available.*
-
-## Install the stable app
-
-1. On an **Apple Silicon Mac running macOS 14 or later**, download `Codex-Pulse-v2.2.1-macos-arm64.dmg` and `SHA256SUMS.txt` from [v2.2.1](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1). A ZIP is also available. Both packages include Python and Node.js.
-2. Compare the output of `shasum -a 256 Codex-Pulse-v2.2.1-macos-arm64.dmg` with the matching entry in `SHA256SUMS.txt`. Quit any previous copy, open the DMG and drag **Codex Pulse.app** into **Applications**.
-3. Sign in to Codex and open Pulse. Pulse looks for Codex in `/Applications`, `~/Applications` or through a discoverable `codex` CLI.
-
-The public package is ad-hoc signed and has not been notarized by Apple. If macOS blocks it, verify the file and follow the [first-launch instructions](docs/troubleshooting.md#first-launch). Changing the signing identity may require new Input Monitoring permission. Intel builds are unverified.
-
-## Choose a view
-
-| When you want to… | Use | What you see |
-| --- | --- | --- |
-| Stay in your editor | Menu bar | A waveform or quota arc. On `main`, add the remaining percentage, task counts or both. |
-| Keep one number nearby | Mini ring | A 40–160 pt ring. Right-click to change size or choose what a click opens. |
-| See both quota windows side by side | Strip · new on `main` | Five-hour and weekly quota, plus task status in 326 × 72 pt. |
-| Check reset time or recent tasks | Compact or Standard card | A narrow 220 pt card or a resizable card with a trend and recent sessions. |
-| Keep the desktop clear | Screen sidebar | Hover for a quick check. Click for details, drag away to detach, or drag back to dock. |
-| Investigate a change | Workbench | Search the latest 30 local unarchived sessions and compare quota history or token usage. |
-
-<p align="center"><img src="docs/images/sticky-mini-dark.png" width="86" alt="Mini quota ring"> &nbsp; <img src="docs/images/sticky-strip-dark.png" width="326" alt="Horizontal strip showing both quota windows and running tasks"></p>
-
-### Navigate the current workbench
-
-| Shortcut | Action |
+| If you want to… | Start here |
 | --- | --- |
-| ⌘1–6 | Open Overview, Tasks, Quota & Usage, Devices, Rules or Lighting Studio |
-| ⌘F · Esc | Search by title or session ID from Overview or Tasks. Clear the query while keeping the status filter. |
-| ⌘O | Open the selected task in Codex. Double-clicking a row also works. |
-| ⌃⌘S | Switch between icons and text labels in the navigation column |
-| ⌘⇧M · ⌘⇧B | Open sticky mode or toggle the screen sidebar |
-| ⌘, | Open Settings |
+| Answer a pending question | **总览 → 需要关注** filters the list in place. Click again to clear it. **⌘F** searches the latest 30 local unarchived sessions. |
+| Check whether quota will last | **额度与用量** shows the available windows, reset times and recent consumption. Choose **小数位** for separate workbench, sidebar and sticky precision. |
+| Keep a number in sight | **⌘⇧M** opens a sticky card. Right-click for the mini ring, horizontal strip, compact card or resizable standard view. |
+| Move to another display | Click the waveform on that display. **在此屏打开便签** brings the card there. **将侧边栏移至此屏** moves the existing sidebar without changing your saved display preference. |
+| Review a full task list | Expand the ring and open the workbench. Closing the workbench, including from full screen, leaves the ring and any enabled sidebar available. |
+| Set up alerts | **设置 → 提醒与通知** offers local alerts and optional [task hooks](docs/task-reminders.md) or [quota notifications](docs/quota-mobile-notifications.md). |
 
-In **外观与布局** (Appearance & Layout), choose Balanced, Quota First or Task Focus. Start with one of four combinations, choose from eight palettes or enter hex colors. Drag the sample ring across the preview to check legibility. Save up to eight combinations or undo the last one you applied. Native Liquid Glass is available on macOS 26 and later. Earlier systems use a fallback material.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+    <img src="docs/images/overview-light.png" width="880" alt="Native workbench with status filters, sessions, quota and account usage · 使用示例数据的原生工作台">
+  </picture><br>
+  <sub>Workbench with sample sessions · 工作台示例　<a href="docs/images/quota-first-dark.png">Quota First · 额度优先</a>　·　<a href="docs/images/quota-precision.png">Decimal places · 小数位</a></sub>
+</p>
+
+### What the numbers mean
+
+- **Quota** comes from the signed-in Codex App Server. The usual interval is 15 seconds during active turns and 120 seconds when idle. Estimates need at least five minutes of continuous samples. Formatting an integer as `76.00%` adds no measurement precision.
+- **Sessions** can be running and awaiting input at the same time. A turn ending means a reply finished. Local Token history covers what this Mac observed. Account totals can cover a different period and set of sessions. [How usage is measured](docs/usage-history.md)
+- **Local data** lives in `~/Library/Application Support/CodexPulse/`. History stores task metadata and sampled usage, excluding conversation bodies and login tokens. Closing a window leaves monitoring running. Quit Pulse to stop it.
 
 <details>
-<summary>Preview the appearance editor and offline lighting studio</summary>
+<summary><strong>Appearance, shortcuts and optional G913 lighting</strong></summary>
 
-![Appearance editor with four combinations and a draggable sample ring](docs/images/appearance-light.png)
+Use **外观与布局** for three layouts, eight palettes and up to eight saved combinations. Native Liquid Glass is available on macOS 26 and later. Earlier systems use compatible materials.
 
-![Offline lighting studio with the G-key preset browser](docs/images/lighting-studio-light.png)
+**⌘1–6** switches pages. **⌃⌘S** collapses navigation. **⌘⇧B** toggles the sidebar. Hover at the edge for a quick check, click for details or drag the handle onto your desktop to detach the ring.
+
+For a matched full-size Logitech G913 with a LIGHTSPEED receiver, quit G HUB and other lighting controllers, then choose **设备 → LIGHTSPEED 直连**. Select the keyboard and use **试灯 2 秒** before enabling linking. F1–F10 show quota and the number pad shows task activity. G HUB mode remains available. Reactive typing effects require Input Monitoring. [Compatibility and recovery](docs/user-guide.md#device-setup-and-effects)
+
+[Appearance editor](docs/images/appearance-light.png) · [Lighting Studio](docs/images/lighting-studio-light.png)
 
 </details>
 
-## Data, reminders and optional hardware
-
-- **Quota.** Pulse uses the signed-in Codex App Server. The normal sampling interval is 15 seconds during active turns and 120 seconds when idle. Recent usage estimates need five minutes of continuous observations. Credit balance and reset vouchers are separate. Redeeming a voucher requires confirmation. If the result is uncertain, retry the same request.
-- **Tasks.** An asynchronous question can be running and waiting for input at the same time. A finished turn tells you the reply ended. Review the result in Codex. Local token deltas and service account totals have different coverage. [Measurement limits](docs/usage-history.md)
-- **Reminders.** On `main`, use **设置 → 提醒与通知**. In v2.2.1, start in **设置 → 通用与外观**. Completion alerts use local records. Connecting approval and question alerts backs up and merges `~/.codex/hooks.json` and requires trust review in Codex. [Task reminders](docs/task-reminders.md) · [Optional Bark and SMTP alerts](docs/quota-mobile-notifications.md)
-- **Local data.** Settings, task metadata, quota history and lighting recovery records live in `~/Library/Application Support/CodexPulse/`. Pulse does not copy conversation bodies or login tokens into its history. Optional push and email credentials use Keychain. Quitting stops monitoring. Closing a window leaves it running.
-- **Keyboard.** For a full-size Logitech G913, use LIGHTSPEED or USB with G HUB running and onboard mode off. Explicitly select the keyboard in **设备**, then enable **联动规则**. F1–F10 show quota and the number pad shows task activity. Reactive typing effects require Input Monitoring. G915 support remains unverified. [Device setup](docs/user-guide.md#device-setup-and-effects)
-
-## Try the source preview
-
-Use Xcode 26 or newer with a matching SDK, Python 3.9+ and Node.js 22+. The preview opens with sample sessions and temporary settings. It does not start the monitor or control a keyboard.
-
-```sh
-git clone https://github.com/QiushanHuang/Codex-Pulse.git
-cd Codex-Pulse
-python3 scripts/preview_desktop.py --build-only
-open "build/desktop-preview/Codex Pulse Preview.app"
-```
-
-For the full app, run `python3 scripts/build_macos.py`, quit any other running copy and open `build/Codex Pulse.app`. Source builds use local runtimes. [Build and verify](docs/building.md) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[User guide](docs/user-guide.md) · [Troubleshooting](docs/troubleshooting.md) · [Build and verify](docs/building.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -96,66 +84,63 @@ For the full app, run `python3 scripts/build_macos.py`, quit any other running c
 
 ## 简体中文
 
-**在 Mac 菜单栏查看 Codex 任务和额度。** 哪个会话等你回答、还有多少额度、什么时候重置，都能在工作台或桌面上查看。点任务旁的箭头即可回到对应会话。无需连接键盘也能使用工作台、便签和小组件。
+同时跑着好几个 Codex 会话时，最容易错过的是那条正在等你确认的消息。**点菜单栏的波形，打开「需要关注」，按 ⌘O 回到对应会话。** 任务、额度、便签和小组件都可以独立使用，键盘联动按需开启。
 
-[下载 Apple Silicon 稳定版](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1) · [体验新版源码](#体验新版源码) · [本次更新](docs/releases/unreleased.md) · [操作指南](docs/user-guide.md#中文)
+### 安装与首次启动
 
-> **`main` 分支新增**三种总览布局、自定义配色组合和横条便签。下图使用新版源码和示例数据。当前下载包仍是 [v2.2.1](docs/releases/v2.2.1.md)，尚未包含这些调整。
+1. 使用 **Apple Silicon Mac 和 macOS 14 或更新系统**。下载 [DMG 安装包](https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.dmg) 或 [ZIP](https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.zip)，两者都内置 Python 和 Node.js。
+2. 在下载目录运行 `shasum -a 256 Codex-Pulse-v2.3.0-macos-arm64.dmg`，与[校验文件](https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/SHA256SUMS.txt)中同名文件的记录比对。使用 ZIP 时换成对应文件名。退出旧版，把 **Codex Pulse.app** 拖进「应用程序」。
+3. 登录 Codex，启动 Pulse。它会查找 Codex 或 ChatGPT 自带的命令行工具，也支持应用能找到的 `codex` 可执行文件。
 
-![深色额度优先布局，顶部并排显示 5 小时与每周额度，下方列出任务、余额和重置次数](docs/images/quota-first-dark.png)
+公开包采用 **ad-hoc 签名，未经 Apple 公证**。若 macOS 提示无法打开，请先核对下载文件，再看[首次打开说明](docs/troubleshooting.md#中文)。更换签名身份后，系统可能要求重新授权输入监控。
 
-## 安装稳定版
+### 选一个适合当前工作的视图
 
-1. 使用 **Apple Silicon Mac 和 macOS 14 或更新系统**。从 [v2.2.1](https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.2.1) 下载 `Codex-Pulse-v2.2.1-macos-arm64.dmg` 和 `SHA256SUMS.txt`。也可选择 ZIP。两个包都内置 Python 和 Node.js。
-2. 运行 `shasum -a 256 Codex-Pulse-v2.2.1-macos-arm64.dmg`，与校验文件里的对应行比对。先退出旧版，再打开 DMG，把 **Codex Pulse.app** 拖入“应用程序”。
-3. 登录 Codex 后启动 Pulse。支持安装在 `/Applications` 或 `~/Applications` 的 Codex，也支持应用能找到的 `codex` 命令行工具。
-
-公开包采用 ad-hoc 签名，未经 Apple 公证。若 macOS 阻止打开，请核对下载文件并阅读[首次打开说明](docs/troubleshooting.md#中文)。切换签名身份后可能需要重新授权输入监控。Intel Mac 尚未验证。
-
-## 选择适合你的视图
-
-| 需求 | 视图 | 用法 |
-| --- | --- | --- |
-| 不切换窗口就能看状态 | 菜单栏 | 选择纯波形或额度半环。新版还可附加额度百分比、任务计数或两者。 |
-| 桌面只留一个数字 | 迷你圆环 | 直径 40–160 点。右键调整尺寸，或设置单击后临时展开的内容。 |
-| 并排看两种额度 | 横条便签 · 新版 | 在 326 × 72 点内显示 5 小时、每周额度和任务状态。 |
-| 查看重置时间、趋势和会话 | 紧凑或标准便签 | 紧凑版宽 220 点，标准版可调整大小。可选择置顶。 |
-| 需要时再看详情 | 屏幕侧边栏 | 悬停速览，单击展开。拖入桌面变成便签，拖回屏幕边缘重新停靠。 |
-| 找任务或复盘用量 | 工作台 | 搜索本机最近 30 个未归档会话，比较额度变化和任务 Token 增量。 |
-
-### 新版工作台快捷键
-
-| 快捷键 | 操作 |
+| 想做什么 | 从这里开始 |
 | --- | --- |
-| ⌘1–6 | 依次打开总览、任务、额度与用量、设备、联动规则、灯效工作室 |
-| ⌘F · Esc | 从总览或任务页搜索名称或会话 ID。Esc 清除搜索词，保留状态筛选。 |
-| ⌘O | 打开选中的 Codex 会话，也可双击任务行 |
-| ⌃⌘S | 在完整导航和仅图标之间切换 |
-| ⌘⇧M · ⌘⇧B | 打开便签或开关屏幕侧边栏 |
-| ⌘, | 打开设置 |
+| 找出谁在等我 | 在**总览**点状态卡原地筛选，再点一次取消。列表可排序、滚动或翻页。按 **⌘F** 搜索本机最近 30 个未归档会话。 |
+| 看额度能否用到重置 | 打开**额度与用量**，查看剩余比例、重置时间和消耗趋势。点**小数位**，分别调整工作台、侧边栏和便签圆环。 |
+| 只留一个数字 | 按 **⌘⇧M** 打开便签，右键选择迷你圆环、横条、紧凑或标准便签。 |
+| 换到另一块屏幕 | 在目标屏幕点菜单栏波形，选**在此屏打开便签**或**在此屏开启侧边栏**。侧边栏已在别处时，选**将侧边栏移至此屏**。固定屏幕偏好会保留。 |
+| 看完完整任务再回去 | 从圆环展开详情，点放大按钮打开工作台。即使切到全屏，关闭工作台后，原圆环和已开启的侧边栏仍可用。 |
+| 不想错过回复或重置 | 在**设置 → 提醒与通知**配置本机提示，或按需接入[任务提醒](docs/task-reminders.md#中文)与[额度通知](docs/quota-mobile-notifications.md)。 |
 
-进入**外观与布局**，先选双栏总览、额度优先或任务专注。可以从四套组合开始，换用八组配色或输入十六进制色值。左右拖动示例圆环，观察不同背景上的文字和玻璃效果。最多保存八个本地组合，也可撤销上次套用。macOS 26 起使用系统原生液态玻璃，旧系统使用兼容材质。
+<p align="center">
+  <img src="docs/images/sticky-mini-dark.png" width="86" alt="迷你额度圆环">　
+  <img src="docs/images/sticky-strip-dark.png" width="326" alt="同时显示五小时与每周额度的横条便签">
+</p>
+
+### 读懂这些数字
+
+- **额度**来自已登录的 Codex。任务运行时通常每 15 秒采样，空闲时每 120 秒采样。至少连续采样五分钟后才估算消耗速度。来源只返回整数时，`76.00%` 的末尾两位是补零。
+- **会话**可以同时处于运行中和等待回答。轮次结束只表示这次回复已结束。本机 Token 增量和账号总量的统计范围不同，详见[用量说明](docs/usage-history.md)。
+- **本地记录**保存在 `~/Library/Application Support/CodexPulse/`。历史记录包含任务元数据和用量采样，不复制会话正文或登录令牌。关闭窗口后监控继续，退出应用才停止。
 
 <details>
-<summary>查看配色组合与灯效工作室</summary>
+<summary><strong>外观、快捷键与 G913 键盘联动</strong></summary>
 
-![外观与布局中的四套组合和示例圆环](docs/images/appearance-light.png)
+在**外观与布局**选择双栏总览、额度优先或任务专注。可选八套配色，最多保存八个自定义组合。macOS 26 起可使用原生液态玻璃，较早系统使用兼容材质。
 
-![灯效工作室，可在离线状态下浏览和试用键盘灯效](docs/images/lighting-studio-light.png)
+**⌘1–6** 依次切换六个页面，**⌃⌘S** 收起导航文字，**⌘⇧B** 开关侧边栏。悬停屏幕边缘能速览用量，单击展开详情。把侧边入口拖入桌面变成迷你圆环，拖回边缘重新停靠。
+
+全尺寸 Logitech G913 在接收器和固件匹配时支持免 G HUB 直连。退出 G HUB 和其他灯控程序，在**设备 → LIGHTSPEED 直连**选择键盘，先点**试灯 2 秒**，再决定是否开启联动。F1–F10 显示额度，数字小键盘显示任务活动。仍可选择 G HUB 模式，打字响应效果需要输入监控权限。[适配范围与恢复方法](docs/user-guide.md#设备与灯效)
+
+[外观编辑器](docs/images/appearance-light.png) · [灯效工作室](docs/images/lighting-studio-light.png)
 
 </details>
 
-## 数据、提醒与可选设备
+[操作指南](docs/user-guide.md#中文) · [故障排查](docs/troubleshooting.md#中文) · [构建与验证](docs/building.md#中文) · [更新记录](CHANGELOG.md)
 
-- **额度。** Pulse 通过已登录的 Codex App Server 查询额度。任务运行时通常每 15 秒采样，空闲时每 120 秒采样。消耗速度估计需要至少五分钟连续采样。Credit 余额和重置券分开显示。使用重置券必须确认，结果不确定时可重试同次操作。
-- **任务。** 异步提问时，会话可以同时处于运行中和等待回答。轮次结束只表示这次回复结束。账号 Token 总量与本机任务增量的统计范围不同，详见[用量说明](docs/usage-history.md)。
-- **提醒。** 新版入口在**设置 → 提醒与通知**，v2.2.1 从**设置 → 通用与外观**进入。轮次结束提醒使用本地记录。连接权限与问题提醒会备份并合并 `~/.codex/hooks.json`，之后须在 Codex 中审阅并信任。[任务提醒](docs/task-reminders.md#中文) · [可选的 Bark 与邮件通知](docs/quota-mobile-notifications.md)
-- **本地数据。** 配置、任务元数据、额度历史和灯光恢复记录保存在 `~/Library/Application Support/CodexPulse/`。历史记录不复制会话正文或登录令牌。可选推送与邮件凭据保存在钥匙串。关闭窗口后监控继续，退出应用后停止。
-- **键盘。** 完整布局 Logitech G913 通过 LIGHTSPEED 或 USB 连接，启动 G HUB 并关闭板载模式。先在**设备**明确选择键盘，再启用**联动规则**。F1–F10 显示额度，数字小键盘显示任务状态。打字响应需输入监控授权。G915 尚未验证。[设备设置](docs/user-guide.md#设备与灯效)
+---
 
-## 体验新版源码
+<a id="try-the-source-preview"></a>
+<a id="体验新版源码"></a>
 
-需要 Xcode 26 或更新版本、匹配的 SDK、Python 3.9+ 和 Node.js 22+。下面的独立预览使用示例会话和临时设置，不启动真实监控或控制键盘。
+## Source preview · 源码预览
+
+With Xcode 26+, a matching SDK, Python 3.9+ and Node.js 22+, run the following commands. The preview uses temporary settings and sample data. It never starts the monitor or controls a keyboard.
+
+需要 Xcode 26 或更新版本、匹配的 SDK、Python 3.9+ 和 Node.js 22+。以下独立预览只使用临时配置和示例数据，不会启动监控或控制键盘。
 
 ```sh
 git clone https://github.com/QiushanHuang/Codex-Pulse.git
@@ -164,8 +149,6 @@ python3 scripts/preview_desktop.py --build-only
 open "build/desktop-preview/Codex Pulse Preview.app"
 ```
 
-完整版本请运行 `python3 scripts/build_macos.py`，退出其他运行中的副本后打开 `build/Codex Pulse.app`。源码版使用本机运行时。[构建与验证](docs/building.md#中文) · [贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
+[Build the full app · 构建完整应用](docs/building.md) · [Contribute · 参与贡献](CONTRIBUTING.md) · [Contributors · 贡献者](CONTRIBUTORS.md)
 
----
-
-Created and maintained by [Qiushan (QiushanHuang)](https://github.com/QiushanHuang) · [Contributors / 贡献者](CONTRIBUTORS.md) · [MIT License](LICENSE) · [Third-party licenses / 第三方许可](THIRD_PARTY_NOTICES.md) · [↑ English](#english)
+Created by [Qiushan (QiushanHuang)](https://github.com/QiushanHuang) · [MIT License](LICENSE) · [Third-party notices · 第三方许可](THIRD_PARTY_NOTICES.md) · [↑ English](#english) · [↑ 简体中文](#中文)

@@ -12,9 +12,10 @@ final class SidebarPanel:NSPanel {
     }
     override var canBecomeKey:Bool {acceptsKeyboard}
     override var canBecomeMain:Bool {false}
-    func presentForClick() {
-        if !NSApp.isActive {NSApp.activate()}
+    func presentForClick(activateApp: Bool = true) {
+        if activateApp && !NSApp.isActive {NSApp.activate()}
         makeKeyAndOrderFront(nil)
+        if !activateApp && !NSApp.isActive {orderFrontRegardless()}
         makeFirstResponder(nil)
     }
     func contextMenu(for event:NSEvent)->NSMenu? {
@@ -56,6 +57,9 @@ enum SidebarHoverSurface { case handle, detail, preview }
     private var preservingResizeFrame=false
     private var resizeSession:SidebarResizeSession?
     private var currentScreenID=""
+    // A menu invocation belongs to this desktop session. Keep the user's saved
+    // display / follow-primary setting available for the next launch.
+    private var menuScreenID: String?
     private var dragOrigin:CGFloat?
     private var dragPosition:Double?
     private var hovering:Set<SidebarHoverSurface>=[]
@@ -76,7 +80,38 @@ enum SidebarHoverSurface { case handle, detail, preview }
     var selectedDisplayID:String {screen.map{Self.screenID($0)} ?? ""}
     func selectDisplay(_ id:String) {
         guard displays.contains(where:{$0.id==id}) else{return}
-        model?.saveDesktopSettings(["sidebarScreenID":id,"sidebarFollowPrimary":false])
+        if model?.saveDesktopSettings(["sidebarScreenID":id,"sidebarFollowPrimary":false]) == true {
+            menuScreenID = nil
+            positionPanels()
+        }
+    }
+    func isPresented(on id: String) -> Bool {
+        guard let handlePanel, handlePanel.isVisible, handlePanel.isOnActiveSpace, !NSApp.isHidden else {return false}
+        return currentScreenID == id
+    }
+    func revealFromMenu(on id: String) {
+        guard let model, displays.contains(where: { $0.id == id }) else {return}
+        if !model.desktopPreferences.sidebarEnabled && !model.saveDesktopSettings(["sidebarEnabled":true]) {return}
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        start()
+        dismiss()
+        hovering.removeAll()
+        closeHoverRail()
+        menuScreenID = id
+        configure(model.desktopPreferences)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.menuScreenID == id, self.preferences.sidebarEnabled,
+                  self.model?.desktopPreferences.sidebarEnabled == true else {return}
+            self.positionPanels()
+            self.handlePanel?.orderFrontRegardless()
+            if !self.overviewOpen { self.toggleDetails(activateApp: false) }
+        }
+    }
+    private func followPrimary() {
+        if model?.saveDesktopSettings(["sidebarFollowPrimary":true]) == true {
+            menuScreenID = nil
+            positionPanels()
+        }
     }
     func trackMenu(_ tracking:Bool) {
         contextMenuTracking=tracking
@@ -93,17 +128,25 @@ enum SidebarHoverSurface { case handle, detail, preview }
         self.model=model
         super.init()
         screenObserver=NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main){[weak self] _ in
-            MainActor.assumeIsolated {self?.objectWillChange.send();self?.positionPanels()}
+            MainActor.assumeIsolated {
+                guard let self else {return}
+                if let id = self.menuScreenID, PulseMenuDisplay.current(id) == nil { self.menuScreenID = nil }
+                self.objectWillChange.send()
+                self.positionPanels()
+            }
         }
         accessibilityObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main){[weak self] _ in
             MainActor.assumeIsolated {self?.updateChrome()}
         }
     }
     static func screenID(_ screen:NSScreen)->String {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? ""
+        PulseMenuDisplay.displayID(screen)
     }
     private var screen:NSScreen? {
         let screens=NSScreen.screens
+        if let menuScreenID, let target = screens.first(where: { Self.screenID($0) == menuScreenID }) {
+            return target
+        }
         let primary=String(CGMainDisplayID())
         let previous=currentScreenID.isEmpty ? NSScreen.main.map(Self.screenID) ?? "" : currentScreenID
         let selected=preferences.sidebarDisplayID(primary:primary,previous:previous,available:screens.map(Self.screenID))
@@ -131,6 +174,10 @@ enum SidebarHoverSurface { case handle, detail, preview }
     }
     private func applyConfiguration(_ next:DesktopPreferences) {
         let changed=preferences != next
+        if !next.sidebarEnabled || (preferences.sidebarEnabled &&
+            (next.sidebarFollowPrimary != preferences.sidebarFollowPrimary || next.sidebarScreenID != preferences.sidebarScreenID)) {
+            menuScreenID = nil
+        }
         preferences=next
         guard next.sidebarEnabled else {
             if handlePanel != nil {disable()}
@@ -167,7 +214,7 @@ enum SidebarHoverSurface { case handle, detail, preview }
         panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=false
         panel.hidesOnDeactivate=false;panel.isReleasedWhenClosed=false
         panel.level = .floating;panel.acceptsMouseMovedEvents=true
-        panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+        panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.canJoinAllApplications,.ignoresCycle]
         panel.isMovable=false;panel.isMovableByWindowBackground=false
         return panel
     }
@@ -375,13 +422,13 @@ enum SidebarHoverSurface { case handle, detail, preview }
             self.positionHoverDetail(rail:rail,in:screen.visibleFrame)
         }
     }
-    func toggleDetails() {
+    func toggleDetails(activateApp: Bool = true) {
         guard preferences.sidebarEnabled else{return}
         if overviewOpen {dismiss();return}
         clearHoverSource()
         overviewOpen=true
         refreshRail()
-        positionPanels();detailPanel?.presentForClick()
+        positionPanels();detailPanel?.presentForClick(activateApp: activateApp)
         installEventMonitors()
     }
     func dismiss() {
@@ -491,6 +538,7 @@ enum SidebarHoverSurface { case handle, detail, preview }
             positionPanels();refreshRail()
             return false
         }
+        menuScreenID = nil
         closeHoverRail()
         hovering.removeAll();dismiss()
         DispatchQueue.main.async {[weak self] in
@@ -526,6 +574,17 @@ enum SidebarHoverSurface { case handle, detail, preview }
             })
         }
         layout.submenu=layoutMenu;menu.addItem(layout)
+        let precision = NSMenuItem(title: "额度小数位", action: nil, keyEquivalent: "")
+        precision.identifier = NSUserInterfaceItemIdentifier("sidebar.precision")
+        let digits = NSMenu()
+        for choice in QuotaPrecision.allCases {
+            digits.addItem(item(choice.title, "sidebar.precision." + choice.rawValue,
+                                selected: model.desktopPreferences.sidebarPrecision == choice) { [weak model] in
+                model?.saveDesktopSettings([QuotaSurface.sidebar.rawValue: choice.rawValue])
+            })
+        }
+        precision.submenu = digits
+        menu.addItem(precision)
         let autoHide=model.desktopPreferences.sidebarAutoHide
         menu.addItem(item("自动隐藏","sidebar.autoHide",selected:autoHide){[weak model] in model?.saveDesktopSettings(["sidebarAutoHide":!autoHide])})
         let side=NSMenuItem(title:"停靠位置",action:nil,keyEquivalent:"")
@@ -539,9 +598,9 @@ enum SidebarHoverSurface { case handle, detail, preview }
         let displayItem=NSMenuItem(title:"显示器",action:nil,keyEquivalent:"")
         displayItem.identifier=NSUserInterfaceItemIdentifier("sidebar.displays")
         let displayMenu=NSMenu()
-        let followsPrimary=model.desktopPreferences.sidebarFollowPrimary
-        displayMenu.addItem(item("跟随系统主屏幕","sidebar.display.primary",selected:followsPrimary){[weak model] in
-            model?.saveDesktopSettings(["sidebarFollowPrimary":true])
+        let followsPrimary=menuScreenID == nil && model.desktopPreferences.sidebarFollowPrimary
+        displayMenu.addItem(item("跟随系统主屏幕","sidebar.display.primary",selected:followsPrimary){[weak self] in
+            self?.followPrimary()
         })
         for (index,display) in displays.enumerated() {
             displayMenu.addItem(item("\(index+1). \(display.name)","sidebar.display."+display.id,selected:!followsPrimary && selectedDisplayID==display.id){[weak self] in self?.selectDisplay(display.id)})
@@ -570,7 +629,10 @@ enum SidebarHoverSurface { case handle, detail, preview }
         if ended {
             let position=dragPosition ?? preferences.sidebarPosition
             dragOrigin=nil;dragPosition=nil
-            model?.saveDesktopSettings(["sidebarPosition":position,"sidebarScreenID":Self.screenID(screen)])
+            if model?.saveDesktopSettings(["sidebarPosition":position,"sidebarScreenID":Self.screenID(screen),
+                                            "sidebarFollowPrimary":preferences.sidebarFollowPrimary && Self.screenID(screen) == String(CGMainDisplayID())]) == true {
+                menuScreenID = nil
+            }
             positionPanels();refreshRail()
         }
     }
@@ -625,7 +687,7 @@ private struct SidebarHandleRoot:View {
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             .modifier(SidebarDockGlass(outline:SidebarRailOutline(side:model.desktopPreferences.sidebarSide,expanded:controller.railOpen)))
             .onHover {controller.hover($0,surface:.handle)}
-            .desktopAppearance(model.desktopPreferences)
+            .desktopAppearance(model.desktopPreferences, quota: .sidebar)
             .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
     }
@@ -648,7 +710,7 @@ private struct SidebarProviderRoot:View {
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .modifier(SidebarDockGlass(outline:SidebarCalloutOutline(side:side,tipOffset:controller.hoverTipOffset), interactive:false))
         .onHover {controller.hover($0,surface:.preview)}
-        .desktopAppearance(model.desktopPreferences)
+        .desktopAppearance(model.desktopPreferences, quota: .sidebar)
         .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
         .environment(\.locale,Locale(identifier:"zh_CN"))
     }
@@ -673,7 +735,7 @@ private struct SidebarDetailRoot:View {
             }
         }
             .onHover {controller.hover($0,surface:.detail)}
-            .desktopAppearance(preferences)
+            .desktopAppearance(preferences, quota: .sidebar)
             .preferredColorScheme(preferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
     }

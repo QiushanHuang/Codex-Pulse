@@ -19,7 +19,8 @@ except ImportError:
     from signing_identity import available_identities, load_profile, select_signing_identity, ensure_compatible, pin_identity
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '2.2.1'
+VERSION = '2.3.0'
+BUILD = '21'
 RUNTIMES = {
     'python': {
         'version': '3.13.15',
@@ -48,6 +49,22 @@ def sha256(path):
         return digest.hexdigest()
 
 
+def validate_bundle(info, *, widget=False):
+    identifier = 'local.qiushan.CodexPulse' + ('.Widget' if widget else '')
+    if (info.get('CFBundleIdentifier') != identifier or info.get('CFBundleShortVersionString') != VERSION
+            or info.get('CFBundleVersion') != BUILD):
+        raise SystemExit(f'Expected {identifier} {VERSION} ({BUILD}). Rebuild both targets from this checkout.')
+
+
+def validate_helpers(app, info):
+    folder = app / 'Contents/Helpers'
+    helper = folder / 'PulseHID'
+    if ('PulseAntigravityCLI' in info or folder.is_symlink() or not folder.is_dir()
+            or set(folder.iterdir()) != {helper} or helper.is_symlink() or not helper.is_file()
+            or not os.access(helper, os.X_OK)):
+        raise SystemExit('Distribution requires only the native PulseHID helper. Use a fresh build without --antigravity-cli.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--identity', help='Use an existing signing identity; defaults to the fixed local certificate')
@@ -62,8 +79,8 @@ def main():
     if args.output.exists():
         raise SystemExit('Output exists; choose a new --output to preserve previous artifacts.')
     source_info = plistlib.loads((args.app / 'Contents/Info.plist').read_bytes())
-    if source_info['CFBundleShortVersionString'] != VERSION:
-        raise SystemExit('Build version does not match this release recipe.')
+    validate_bundle(source_info)
+    validate_helpers(args.app, source_info)
     run('codesign', '--verify', '--deep', '--strict', args.app)
     source_signature = read_signature(args.app)
     profile = load_profile()
@@ -87,8 +104,7 @@ def main():
         shutil.rmtree(extension)
         shutil.copytree(args.widget, extension, symlinks=True)
     widget_info = plistlib.loads((extension / 'Contents/Info.plist').read_bytes())
-    if widget_info['CFBundleShortVersionString'] != VERSION:
-        raise SystemExit('Fresh widget version must match the app version.')
+    validate_bundle(widget_info, widget=True)
     # Xcode embeds absolute build paths in the extension's debug symbols. Remove
     # those symbols from the distribution copy before signing it again below.
     run('strip', '-S', extension / 'Contents/MacOS' / widget_info['CFBundleExecutable'])
@@ -116,7 +132,7 @@ def main():
     # Preserve relative links in the offline documentation.
     for name in ('docs/user-guide.md', 'docs/troubleshooting.md', 'docs/building.md',
                  'docs/usage-history.md', 'docs/task-reminders.md', 'docs/quota-mobile-notifications.md', 'CONTRIBUTING.md',
-                 'docs/appearance-and-performance.md', 'docs/releases/unreleased.md',
+                 'docs/appearance-and-performance.md', 'docs/releases/unreleased.md', 'docs/releases/v2.2.1.md',
                  f'docs/releases/v{VERSION}.md', 'docs/releases/release-validation.md'):
         destination = docs / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -125,11 +141,11 @@ def main():
         shutil.copytree(ROOT / name, docs / name)
     branding = docs / 'assets/branding'
     branding.mkdir(parents=True)
-    for name in ('logo.svg', 'banner.svg'):
+    for name in ('logo.svg', 'banner.svg', 'codex-pulse-logo-v3.png', 'pulse-tour.gif', 'pulse-tour.png'):
         shutil.copy2(ROOT / 'assets/branding' / name, branding / name)
     info = {**source_info, 'PulsePython': 'runtime/python/bin/python3', 'PulseNode': 'runtime/node/bin/node'}
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
-    manifest = {'version': VERSION, 'architecture': 'arm64', 'minimum_macos': '14.0',
+    manifest = {'version': VERSION, 'build': BUILD, 'architecture': 'arm64', 'minimum_macos': '14.0',
                 'signing': 'ad-hoc' if identity['sha1'] == '-' else 'certificate-backed', 'notarized': False, 'runtimes': RUNTIMES}
     (resources / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     # Sign each actual Mach-O once, then the nested extension, then the outer app.
@@ -140,6 +156,9 @@ def main():
                 macho = stream.read(4) in magic
             if macho:
                 run('codesign', '--force', '--sign', identity['sha1'], path)
+    direct_helper = app / 'Contents/Helpers/PulseHID'
+    validate_helpers(app, info)
+    run('codesign', '--force', '--sign', identity['sha1'], direct_helper)
     run('codesign', '--force', '--sign', identity['sha1'], '--preserve-metadata=entitlements', extension)
     run('codesign', '--force', '--sign', identity['sha1'], app)
     run('codesign', '--verify', '--deep', '--strict', app)
@@ -159,11 +178,11 @@ def main():
     (stage / 'START-HERE.txt').write_text(
         f'Codex Pulse {VERSION} — Apple Silicon / macOS 14+\n\n'
         'Drag Codex Pulse.app to Applications. Python and Node.js are included.\n'
-        'Install and sign in to Codex separately. G HUB is optional for keyboard lighting.\n'
+        'Install and sign in to Codex separately. A supported full-size G913 can use LIGHTSPEED direct mode with G HUB closed.\n'
         f'{signing_label}; NOT Apple-notarized. Read the first-launch instructions:\n'
         'https://github.com/QiushanHuang/Codex-Pulse#english\n\n'
         '将应用拖入 Applications。包内已包含 Python 和 Node.js。\n'
-        '需另行安装并登录 Codex；键盘联动才需要 G HUB。\n'
+        '需另行安装并登录 Codex。已匹配的全尺寸 G913 可在退出 G HUB 后使用 LIGHTSPEED 直连。\n'
         f'当前为{signing_label_zh}，未公证，首次打开说明见：\n'
         'https://github.com/QiushanHuang/Codex-Pulse#中文\n')
     stem = f'Codex-Pulse-v{VERSION}-macos-arm64'

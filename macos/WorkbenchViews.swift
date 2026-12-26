@@ -6,6 +6,7 @@ private let workbenchSurface = Color(nsColor: .controlBackgroundColor).opacity(0
 struct WorkbenchShell: View {
     @ObservedObject var model: PulseModel
     @State private var taskBrowser = WorkbenchTaskBrowser()
+    @State private var overview = OverviewSelection()
     private var theme: PulseStyle { model.desktopPreferences.style }
     private var icons: Bool { theme.iconNavigation }
 
@@ -45,7 +46,7 @@ struct WorkbenchShell: View {
     @ViewBuilder private var page: some View {
         switch model.route {
         case .overview:
-            WorkbenchOverview(model: model)
+            WorkbenchOverview(model: model, selection: $overview)
         case .tasks:
             WorkbenchTaskPage(model: model, browser: $taskBrowser)
         case .quota:
@@ -278,13 +279,32 @@ private struct WorkbenchDevicesPage: View {
     private var inspected: KeyboardDevice? {
         inventory.devices.first { $0.id == inspectedID } ?? model.selectedDevice ?? inventory.devices.first
     }
+    private var notice: String? {
+        if model.changingProvider || model.directSampleBusy || model.directSampleResult != nil { return nil }
+        if model.keyboardStatusCurrent && model.snapshot.keyboard.status == "error" {
+            return model.keyboardStatusMessage
+        }
+        if inventory.isStale() && !inventory.devices.isEmpty { return "设备状态待更新，请重新查找。" }
+        if inventory.status != "ready" && inventory.at > 0 { return inventory.message }
+        if model.selectedDeviceKey != nil && model.selectedDevice == nil {
+            return "已保留原键盘的选择。重新连接后请刷新设备列表。"
+        }
+        return model.deviceScanNotice
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .top) {
-                WorkbenchHeader(title: "设备", info: "一次联动一台键盘。可发现不代表可控制，仅已验证型号、连接方式和布局可启用联动。")
-                if !inventory.devices.isEmpty {
-                    scanButton.buttonStyle(.bordered).controlSize(.large)
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center) {
+                WorkbenchHeader(title: "设备", info: "一次只能联动一台键盘。两种连接方式分别记住设备和灯效，切换后需要手动开启联动。")
+                Button { model.rescanDevices() } label: {
+                    Label(model.deviceScanAt == nil ? "查找设备" : "正在查找…", systemImage: "arrow.clockwise")
+                }.disabled(!model.running || model.deviceScanAt != nil || model.directSampleBusy).controlSize(.large)
+            }
+            connectionSettings.workbenchCard(inset: 15)
+            if let result = model.directSampleResult {
+                Label(result.message, systemImage: result == .released ? "checkmark.circle" : "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(result == .released ? model.desktopPreferences.style.accent : workbenchAmber)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             if !model.running {
                 HStack {
@@ -292,16 +312,10 @@ private struct WorkbenchDevicesPage: View {
                     Spacer()
                     Button("启动监控") { model.start() }
                 }.workbenchCard(inset: 14)
-            } else if inventory.isStale() && !inventory.devices.isEmpty {
-                WorkbenchNotice(message: "设备列表尚未刷新。请查找设备，连接与接管状态以新发现结果为准。", symbol: "clock")
-            } else if inventory.status != "ready" && inventory.at > 0 {
-                WorkbenchNotice(message: inventory.message, symbol: "exclamationmark.triangle")
-            }
-            if let selected = model.selectedDeviceKey, !inventory.devices.contains(where: { $0.key == selected }) {
-                WorkbenchNotice(message: "所选设备暂不可用，已保留选择。重新连接后可恢复；不会自动切换到另一台键盘。", symbol: "keyboard")
-            }
-            if let message = model.deviceScanNotice {
-                Text(message).font(.callout).foregroundStyle(.secondary).accessibilityLabel("查找设备，" + message)
+            } else if let notice, !notice.isEmpty {
+                Label(notice, systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(3).help(notice).textSelection(.enabled)
             }
             if inventory.devices.isEmpty {
                 noDevices
@@ -318,30 +332,60 @@ private struct WorkbenchDevicesPage: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.padding(28)
+            .onChange(of: model.keyboardProvider) { _, _ in inspectedID = nil }
     }
-    private var scanButton: some View {
-        Button { model.rescanDevices() } label: {
-            Label(model.deviceScanAt == nil ? "查找设备" : "正在查找…", systemImage: "arrow.clockwise")
-        }.disabled(!model.running || model.deviceScanAt != nil)
+
+    private var connectionSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Picker("连接方式", selection: Binding(get: { model.keyboardProvider }, set: { model.setKeyboardProvider($0) })) {
+                    ForEach(KeyboardProvider.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).fixedSize().disabled(model.changingProvider || model.directSampleBusy)
+                    .help("切换会关闭联动，分别保留两种连接方式的设备和灯效。")
+                PulseInfo(title: "连接方式", message: "LIGHTSPEED 直连仅支持配套接收器上的完整布局 G913。退出 G HUB 后再启用直连。直连临时接管灯效，关闭时归还控制权，不写入板载配置。实机发送帧来自已确认的指令，实际颜色以键盘为准。")
+                Spacer(minLength: 8)
+                Toggle("键盘联动", isOn: Binding(get: { model.lighting }, set: { model.saveLighting($0) }))
+                    .toggleStyle(.switch).disabled(!model.lighting && !model.deviceReady)
+                    .help(model.lighting ? "关闭联动并归还灯光控制权" : "先选择一台在线且布局匹配的键盘")
+            }
+            if model.directSampleBusy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(model.keyboardStatusMessage).font(.callout).foregroundStyle(.secondary)
+                }
+            } else if model.changingProvider {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在切换连接方式…").font(.callout).foregroundStyle(.secondary)
+                }
+            } else if model.lighting {
+                Text("切换连接方式会关闭联动，设备和灯效分别保存。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if model.isDirectKeyboard && model.selectedDeviceKey != nil {
+                HStack(spacing: 12) {
+                    Button("试灯 2 秒") { model.sampleDirect() }.disabled(!model.canSampleDirect)
+                    Text(model.selectedDevice == nil ? "唤醒已选的 G913 后点“查找设备”，即可试灯。" : "F1–F10 薄荷绿，数字小键盘紫色。2 秒后自动归还灯光控制权。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if model.isDirectKeyboard {
+                Text("请退出 G HUB，接入 G913 的接收器并唤醒键盘。选中设备后开启联动。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var noDevices: some View {
-        VStack(spacing: 18) {
-            Spacer(minLength: 0)
-            VStack(spacing: 15) {
-                KeyboardIllustration().frame(maxWidth: 386).padding(.bottom, 8)
-                Text("还没有发现键盘").font(.title2.weight(.semibold))
-                Text("连接兼容键盘并打开 Logitech G HUB。")
+        ScrollView {
+            VStack(spacing: 14) {
+                KeyboardIllustration().frame(maxWidth: 340).padding(.bottom, 4)
+                Text(model.deviceScanAt == nil ? "还没有发现键盘" : "正在查找键盘…").font(.title2.weight(.semibold))
+                Text(model.isDirectKeyboard ? "确认已选择 LIGHTSPEED 模式，按 Shift 唤醒后再查找。" : "连接兼容键盘并打开 Logitech G HUB。")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                HStack(spacing: 10) {
-                    scanButton.buttonStyle(.borderedProminent)
-                    Button("离线设计灯效") { model.route = .studio }.buttonStyle(.bordered)
-                }.controlSize(.large)
-            }.frame(maxWidth: .infinity).padding(.vertical, 28)
+                Button("离线设计灯效") { model.route = .studio }.buttonStyle(.bordered).controlSize(.large)
+            }.frame(maxWidth: .infinity).padding(.vertical, 16)
                 .workbenchCard(accent: model.desktopPreferences.style.accent)
-                .frame(maxWidth: 610)
-            Spacer(minLength: 12)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: 610).frame(maxWidth: .infinity)
+        }
     }
 
     private func deviceRow(_ device: KeyboardDevice) -> some View {
@@ -364,7 +408,7 @@ private struct WorkbenchDevicesPage: View {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(device.name).font(.title.weight(.semibold))
-                    Text("\(device.connection) · \(device.provider.uppercased())").foregroundStyle(.secondary)
+                    Text(model.isDirectKeyboard ? "LIGHTSPEED 直连" : "\(device.connection) · G HUB").foregroundStyle(.secondary)
                 }
                 HStack(spacing: 12) {
                     Label(device.supportLabel, systemImage: device.isVerified ? "checkmark.seal.fill" : "info.circle")
@@ -372,9 +416,27 @@ private struct WorkbenchDevicesPage: View {
                     if model.running && !inventory.isStale() { Text(["ACTIVE": "设备在线", "INACTIVE": "设备离线", "UNKNOWN": "连接待确认"][device.state] ?? "连接待确认").foregroundStyle(.secondary) }
                 }.font(.callout)
                 if device.isVerified && device.layoutId != nil {
-                    KeyboardIllustration().frame(maxWidth: 420).padding(.vertical, 10)
+                    KeyboardIllustration().frame(maxWidth: 370).padding(.vertical, 4)
                 }
                 Text(device.reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.selectedDeviceKey == device.key {
+                    HStack {
+                        Label("已选择", systemImage: "checkmark.circle.fill").foregroundStyle(model.desktopPreferences.style.accent)
+                        Text(model.keyboardStatusMessage).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack {
+                        Button("配置联动") { model.route = .rules }.buttonStyle(.borderedProminent)
+                        Button("灯效工作室") { model.route = .studio }.buttonStyle(.bordered)
+                    }.controlSize(.large)
+                } else {
+                    Button("选择此设备") { model.selectDevice(device) }.buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(!model.canSelectDevice(device))
+                    if model.selectedDeviceKey != nil {
+                        Text(model.isDirectKeyboard ? "切换直连键盘会关闭联动，请确认新设备后再开启。" : "切换时先释放当前设备，再尝试接管所选设备。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if device.isVerified, !device.capabilities.isEmpty {
                     Divider()
                     Text("适配能力").font(.headline)
@@ -384,45 +446,33 @@ private struct WorkbenchDevicesPage: View {
                         }
                     }
                 }
-                Divider()
-                if model.selectedDeviceKey == device.key {
-                    Label("已选择此设备", systemImage: "checkmark.circle.fill").foregroundStyle(model.desktopPreferences.style.accent)
-                    Text(!model.running || inventory.isStale() ? "等待刷新设备状态" : (model.snapshot.keyboard.status == "error" || (model.lighting && model.snapshot.keyboard.status == "stale")) ? model.snapshot.keyboard.message : inventory.activeKey == device.key ? model.snapshot.keyboard.message : "选择已保存 · \(model.lighting ? "等待联动接管" : "灯光尚未开启")")
-                        .font(.callout).foregroundStyle(.secondary)
-                    HStack {
-                        Button("配置联动") { model.route = .rules }.buttonStyle(.borderedProminent)
-                        Button("灯效工作室") { model.route = .studio }.buttonStyle(.bordered)
-                    }.controlSize(.large)
-                } else {
-                    Button("选择此设备") { model.selectDevice(device) }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!model.running || !device.selectable || !device.isVerified || inventory.isStale() || inventory.status != "ready")
-                    Text("切换时先释放当前设备，再尝试接管所选设备。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
     private func capabilityLabel(_ value: String) -> String {
-        ["quota": "额度显示", "quotaBar": "额度显示", "quota-keys": "额度功能键", "logo": "Logo 提醒", "keypad": "任务状态区域", "numpad": "数字小键盘", "gkeys": "G 键灯光", "g-keys": "G 键灯光", "per-key-rgb": "逐键灯光", "perKeyRGB": "逐键灯光", "ambient": "非功能区灯效", "reactive": "输入响应", "temporary-viewer": "临时接管与恢复", "idle-policy": "空闲省电"][value] ?? value
+        ["quota": "额度显示", "quotaBar": "额度显示", "quota-keys": "额度功能键", "logo": "Logo 提醒", "keypad": "任务状态区域", "numpad": "数字小键盘", "gkeys": "G 键灯光", "g-keys": "G 键灯光", "per-key-rgb": "逐键灯光", "perKeyRGB": "逐键灯光", "ambient": "非功能区灯效", "reactive": "输入响应", "temporary-viewer": "临时接管与恢复", "temporary-hid": "临时灯效控制", "idle-policy": "空闲省电"][value] ?? value
     }
 }
 
 private struct WorkbenchDeviceContext: View {
     @ObservedObject var model: PulseModel
     private var status: String {
-        if (model.snapshot.keyboard.status == "error" || (model.lighting && model.snapshot.keyboard.status == "stale")) {return model.snapshot.keyboard.message}
-        guard model.deviceReady else { return "可浏览设计 · 等待可用设备" }
-        guard model.lighting else { return model.deviceInventory.activeKey != nil ? "正在停止联动 · 等待归还设备":"联动未开启" }
-        guard let selected = model.selectedDeviceKey, model.deviceInventory.activeKey == selected else { return "联动已开启 · 等待接管" }
-        return model.snapshot.keyboard.message
+        if !model.running || model.changingProvider || model.lighting ||
+            (model.keyboardStatusCurrent && model.snapshot.keyboard.status == "error") {
+            return model.keyboardStatusMessage
+        }
+        return model.deviceReady ? model.keyboardStatusMessage : "可浏览设计 · 等待可用设备"
     }
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: "keyboard").foregroundStyle(model.desktopPreferences.style.accent)
             Text(model.selectedDevice?.name ?? (model.selectedDeviceKey != nil ? "所选设备暂不可用" : "尚未选择设备")).font(.callout.weight(.medium))
             Text(status)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(2).help(status)
             Spacer()
+            if model.lighting && !model.deviceReady {
+                Button("关闭联动") { model.saveLighting(false) }.controlSize(.small)
+            }
             Button("设备管理") { model.route = .devices }.buttonStyle(.plain).foregroundStyle(model.desktopPreferences.style.accent)
         }.padding(12).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 9))
     }
@@ -443,13 +493,18 @@ private struct WorkbenchRulesPage: View {
             VStack(alignment: .leading, spacing: 24) {
                 WorkbenchHeader(title: "联动规则")
                 WorkbenchDeviceContext(model: model)
+                if model.isDirectKeyboard {
+                    Label("直连临时控制灯光。非功能区默认暗，开启底光或灯效后可调整。发送帧仅表示指令已确认，实际颜色以键盘为准。",
+                          systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if model.selectedDevice?.isVerified == true, model.selectedDevice?.layoutId != nil {
                     LightingPanel(model: model).padding(20).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
-                    DisclosureGroup("亮度与省电", isExpanded: $showBrightness) {
+                    DisclosureGroup(model.isDirectKeyboard ? "亮度与颜色" : "亮度与省电", isExpanded: $showBrightness) {
                         LightSettingsSheet(model: model, embedded: true).padding(.top, 18)
                     }.padding(20).background(workbenchSurface, in: RoundedRectangle(cornerRadius: 12))
                 } else {
-                    WorkbenchEmptyState(title: "选择设备后配置联动", detail: "选择已验证的键盘开始配置。", symbol: "keyboard")
+                    WorkbenchEmptyState(title: model.selectedDeviceKey == nil ? "选择设备后配置联动" : "等待所选键盘连接", detail: model.isDirectKeyboard ? "退出 G HUB，按 Shift 唤醒 G913 后重新查找。" : "请连接兼容键盘并打开 G HUB。", symbol: "keyboard")
                     HStack {
                         Button("选择设备") { model.route = .devices }.buttonStyle(.borderedProminent)
                         Button("浏览灯效") { model.route = .studio }.buttonStyle(.bordered)

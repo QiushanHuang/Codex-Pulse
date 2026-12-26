@@ -43,6 +43,42 @@ struct WorkbenchStateTests {
         let queue = WorkbenchTasks.overview([active, ended, failed, asyncQuestion])
         precondition(queue.map(\.id) == [asyncQuestion.id, failed.id, active.id, ended.id],
                      "A waiting question is actionable even while its turn continues running")
+        let many = (0..<30).map { n in
+            PulseTask(id: String(n), title: "示例 \(n)", status: n < 11 ? "active" : "completed",
+                      at: Double(n), tokensUsed: n > 0 ? n : nil)
+        }
+        for h in [238.0, 370, 659, 735, 813] {
+            let normal = OverviewViewport(height: h, compact: false, count: 30)
+            let compact = OverviewViewport(height: h, compact: true, count: 30)
+            precondition(normal.rowHeight >= 52 && compact.capacity >= normal.capacity)
+            precondition(abs(Double(normal.capacity) * normal.rowHeight - h) < 0.01)
+            precondition(normal.start(99) + normal.capacity == 30 && normal.start(-50) == 0)
+        }
+        precondition(OverviewViewport(height: 659, compact: false, count: 30).capacity == 12)
+        precondition(OverviewViewport(height: 659, compact: false, count: 2).capacity == 2)
+        let auto = PulseStyle()
+        var overview = OverviewSelection()
+        precondition(auto.automaticQueue && overview.rows(in: many, style: auto).count == 30)
+        precondition(overview.rows(in: many, style: auto).first?.id == "10")
+        precondition(WorkbenchTasks.overview([unknown, active]).first?.id == active.id)
+        let fixed = PulseStyle(["queueLimit": 4])
+        precondition(!fixed.automaticQueue && overview.rows(in: many, style: fixed).count == 4)
+        overview.firstVisibleID = "11"
+        overview.toggle(.active)
+        precondition(overview.firstVisibleID == nil && overview.rows(in: many, style: auto).count == 11)
+        precondition(overview.rows(in: [asyncQuestion], style: auto).count == 1)
+        overview.toggle(.attention)
+        precondition(overview.rows(in: many, style: auto).isEmpty)
+        precondition(overview.rows(in: [asyncQuestion], style: auto).count == 1)
+        overview.toggle(.attention)
+        precondition(overview.filter == .all)
+        overview.firstVisibleID = "12"
+        overview.order = .recent
+        precondition(overview.firstVisibleID == nil, "A new ordering must start at the top before the scroll view mounts")
+        precondition(overview.rows(in: many, style: auto).first?.id == "29")
+        overview.order = .tokens
+        precondition(overview.rows(in: [missing,zero,heavy], style: auto).map(\.id) == ["heavy","zero","missing"])
+        precondition(PulseUsageFormat.compact(8_935_330_000) == "8.94B")
         var browser = WorkbenchTaskBrowser()
         browser.query = " Fix "
         let counts = browser.counts(in: tasks + [asyncQuestion])
@@ -96,6 +132,46 @@ struct WorkbenchStateTests {
         precondition(!inventory.isStale(now: 120) && inventory.isStale(now: 131))
         precondition(DeviceInventory.empty.isStale(now: 5), "Missing discovery is never fresh")
         precondition(inventory.isStale(now: 90), "Future discovery timestamps must not appear fresh")
+        precondition(inventory.matches(provider: "ghub", since: 0), "legacy lists are G HUB only")
+        precondition(!inventory.matches(provider: "hidpp", since: 0))
+        let legacyStatus = try JSONDecoder().decode(KeyboardState.self, from: Data(#"{"status":"connected","message":"OK"}"#.utf8))
+        let directStatus = try JSONDecoder().decode(KeyboardState.self, from: Data(#"{"provider":"hidpp","status":"connected","message":"OK"}"#.utf8))
+        precondition(legacyStatus.connectionProvider == "ghub" && directStatus.connectionProvider == "hidpp")
+        precondition(!inventory.matches(provider: "ghub", since: 101), "ignore pre-switch inventory after rapidly toggling back")
+        precondition(inventory.canSelect(inventory.devices[0], provider: "ghub", now: 120))
+        precondition(!inventory.canSelect(inventory.devices[0], provider: "hidpp", now: 120))
+        let directJSON = json.replacingOccurrences(of: "ghub", with: "hidpp")
+            .replacingOccurrences(of: "serial-1", with: "0123456789abcdef0123456789abcdef")
+            .replacingOccurrences(of: #""at":100"#, with: #""at":100,"provider":"hidpp""#)
+        var direct = try JSONDecoder().decode(DeviceInventory.self, from: Data(directJSON.utf8))
+        let row = direct.devices[0]
+        precondition(direct.canSelect(row, provider: "hidpp", now: 105))
+        precondition(!direct.canSelect(row, provider: "hidpp", now: 132))
+        precondition(!direct.canSelect(row, provider: "ghub", now: 105))
+        precondition(!direct.canSelect(inventory.devices[0], provider: "hidpp", now: 105))
+        precondition(!row.supportLabel.contains("验证"), "a recognized layout does not prove physical lighting")
+        precondition(direct.canSample(row, selected: row.key, lighting: false, preview: false, now: 105))
+        precondition(!direct.canSample(row, selected: nil, lighting: false, preview: false, now: 105))
+        precondition(!direct.canSample(row, selected: row.key, lighting: true, preview: false, now: 105))
+        precondition(!direct.canSample(row, selected: row.key, lighting: false, preview: true, now: 105))
+        precondition(!direct.canSample(row, selected: row.key, lighting: false, preview: false, now: 132))
+        direct.activeKey = row.key
+        precondition(!direct.canSample(row, selected: row.key, lighting: false, preview: false, now: 105))
+        precondition(KeyboardSampleOutcome(status: 0, output: "RELEASED OK\n") == .released)
+        precondition(KeyboardSampleOutcome(status: 1, output: "RELEASED OK\n") != .released)
+        precondition(KeyboardSampleOutcome(status: 0, output: "UNCONFIRMED ERROR\n") == .unconfirmed)
+        precondition(KeyboardSampleOutcome(status: 1, output: "REFUSED busy\n") == .refused)
+        precondition(KeyboardSampleOutcome(status: 0, output: "") == .unconfirmed)
+        precondition(KeyboardSampleOutcome(status: 0, output: "UNCONFIRMED ERROR\nRELEASED OK") == .unconfirmed)
+        direct.activeKey = "ghub:stale"
+        precondition(!direct.canSelect(row, provider: "hidpp", now: 105), "a previous controller's key cannot authorize a direct connection")
+        direct.activeKey = nil
+        direct.devices.append(row)
+        precondition(!direct.canSelect(row, provider: "hidpp", now: 105), "duplicate identities are ambiguous")
+        for (from, to) in [("G913", "G915"), ("LIGHTSPEED", "USB"), ("g913-full", "other"), (row.key, "ghub:serial-1"), ("ACTIVE", "INACTIVE")] {
+            let bad = try JSONDecoder().decode(DeviceInventory.self, from: Data(directJSON.replacingOccurrences(of: from, with: to).utf8))
+            precondition(!bad.canSelect(bad.devices[0], provider: "hidpp", now: 105))
+        }
         precondition(PulseAppearance.system.preferredScheme == nil)
         precondition(PulseAppearance.light.preferredScheme == .light && PulseAppearance.dark.preferredScheme == .dark)
         print("PASS: workbench filtering, ordering, link validation, inventory freshness and appearance")

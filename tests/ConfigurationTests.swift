@@ -27,6 +27,7 @@ import Foundation
   let restored=try store.read()
   expect((restored["lightSettings"] as? [String:Any])?["otherColor"] as? String == "#AACCFF","per-device settings round trip")
   expect(restored["customFutureField"] as? Int == 42,"unknown fields retained")
+  try checkProviderSwitch(store)
   let current=try Data(contentsOf:file)
   try Data("{broken".utf8).write(to:file)
   do {_=try store.update{$0["lighting"]=false};preconditionFailure("invalid JSON must reject writes")} catch {}
@@ -59,5 +60,48 @@ import Foundation
    expect(rejected,"invalid custom ring diameter must not be silently overwritten")
    expect(try Data(contentsOf:file)==bytes,"damaged ring preference retained")
   }
+ }
+
+ private static func checkProviderSwitch(_ store: PulseConfigurationStore) throws {
+  let ghub = KeyboardSelection(provider: .ghub, key: "ghub:KEYBOARD.g915.serial")
+  let firstDirect = KeyboardSelection(provider: .hidpp, key: nil)
+  let direct = KeyboardSelection(provider: .hidpp, key: "hidpp:test-device")
+  let before = try store.read()
+  expect(try KeyboardSelection.read(before) == ghub, "legacy configuration defaults to G HUB")
+  _ = try store.update { $0["preview"] = ["scene": "running"] }
+  let switched = try store.switchProvider(.hidpp, expected: ghub, pending: ["globalBrightness": 0.35], at: 10)
+  expect(try KeyboardSelection.read(switched) == firstDirect, "direct selection requires explicit user action")
+  expect(switched["lighting"] as? Bool == false && switched["preview"] == nil, "switch disables lights and clears preview")
+  expect(switched["deviceScanRequest"] as? Double == 10, "new provider requires fresh inventory")
+  expect((switched["lightSettings"] as? [String:Any])?["globalBrightness"] as? Double == 0.35, "first direct selection inherits the latest edits")
+  _ = try store.saveLightSettings(["globalBrightness": 0.25], expected: firstDirect)
+  _ = try store.switchProvider(.ghub, expected: firstDirect, at: 11)
+  let pending = try store.switchProvider(.hidpp, expected: ghub, at: 12)
+  expect((pending["lightSettings"] as? [String:Any])?["globalBrightness"] as? Double == 0.25, "offline direct edits persist before selection")
+  _ = try store.selectDevice(direct.key!, defaults: [:], expected: firstDirect)
+  _ = try store.saveLightSettings(["globalBrightness": 0.85], expected: direct)
+  _ = try store.update { $0["lighting"] = true; $0["preview"] = ["scene": "running"] }
+  let returned = try store.switchProvider(.ghub, expected: direct, at: 13)
+  expect(try KeyboardSelection.read(returned) == ghub, "G HUB selection restored")
+  expect((returned["lightSettings"] as? [String:Any])?["globalBrightness"] as? Double == 0.35, "G HUB edits isolated")
+  expect(returned["customFutureField"] as? Int == 42 && returned["lighting"] as? Bool == false && returned["preview"] == nil, "only lighting context changes")
+  let resumed = try store.switchProvider(.hidpp, expected: ghub, at: 14)
+  expect(try KeyboardSelection.read(resumed) == direct, "previous direct keyboard restored")
+  expect((resumed["lightSettings"] as? [String:Any])?["globalBrightness"] as? Double == 0.85 && resumed["lighting"] as? Bool == false, "restored direct settings do not arm lights")
+  let priorBytes = try Data(contentsOf: store.file)
+  do { _ = try store.selectDevice(ghub.key!, defaults: [:]); preconditionFailure("wrong prefix") } catch {}
+  do { _ = try store.selectDevice("hidpp:", defaults: [:]); preconditionFailure("empty key") } catch {}
+  do { _ = try store.saveLightSettings(["globalBrightness": 0.1], expected: ghub); preconditionFailure("stale write") } catch {}
+  do { _ = try store.switchProvider(.ghub, expected: firstDirect, at: 15); preconditionFailure("stale switch") } catch {}
+  expect(try Data(contentsOf: store.file) == priorBytes, "failed writes retain the entire previous configuration")
+  for invalid in [#"{"keyboardProvider":"unknown"}"#, #"{"keyboardProvider":"hidpp","selectedDeviceKey":"ghub:x"}"#,
+                  #"{"keyboardProviderProfiles":{"hidpp":{"selectedDeviceKey":"ghub:x"}}}"#,
+                  #"{"keyboardProviderProfiles":{"ghub":{"lightSettings":"not-an-object"}}}"#] {
+   let data = Data(invalid.utf8)
+   try data.write(to: store.file)
+   do { _ = try store.switchProvider(.ghub, expected: direct, at: 15); preconditionFailure("invalid saved route") } catch {}
+   expect(try Data(contentsOf: store.file) == data, "invalid provider records must not be rewritten")
+  }
+  try priorBytes.write(to: store.file)
  }
 }

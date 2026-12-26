@@ -65,6 +65,7 @@ struct PulseTask: Codable, Identifiable, Equatable {
 }
 enum PulseUsageFormat {
     static func compact(_ value: Double) -> String {
+        if value >= 1_000_000_000 { return String(format:"%.2fB", value / 1_000_000_000) }
         if value >= 1_000_000 { return String(format:"%.2fM",value / 1_000_000) }
         if value >= 1_000 { return String(format:"%.1fK",value / 1_000) }
         return value.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier:"en_US")))
@@ -108,7 +109,12 @@ struct PulseEvent: Codable, Equatable {
     var id:String? = nil
     var taskId:String? = nil
 }
-struct KeyboardState: Codable, Equatable { let status: String; let message: String }
+struct KeyboardState: Codable, Equatable {
+    let status: String
+    let message: String
+    var provider: String? = nil
+    var connectionProvider: String { provider ?? "ghub" }
+}
 struct AntigravityQuotaWindow: Codable, Identifiable, Equatable {
     let id: String
     let remaining: Double
@@ -229,7 +235,12 @@ private struct GlassTransparencyKey:EnvironmentKey {static let defaultValue=Glas
 private struct GlassMaterialKey:EnvironmentKey {static let defaultValue:GlassMaterial = .clear}
 private struct DesktopGlassStyleKey:EnvironmentKey {static let defaultValue:SidebarStyle = .glass}
 private struct GlassBackgroundToneKey:EnvironmentKey {static let defaultValue:GlassBackgroundTone = .system}
+private struct QuotaPrecisionKey: EnvironmentKey { static let defaultValue: QuotaPrecision = .automatic }
 extension EnvironmentValues {
+    var quotaPrecision: QuotaPrecision {
+        get { self[QuotaPrecisionKey.self] }
+        set { self[QuotaPrecisionKey.self] = newValue }
+    }
     var ringOuterColor:Color {get {self[RingOuterColorKey.self]} set {self[RingOuterColorKey.self]=newValue}}
     var ringInnerColor:Color {get {self[RingInnerColorKey.self]} set {self[RingInnerColorKey.self]=newValue}}
     var glassMaterial:GlassMaterial {get {self[GlassMaterialKey.self]} set {self[GlassMaterialKey.self]=newValue}}
@@ -238,8 +249,9 @@ extension EnvironmentValues {
     var glassBackgroundTone:GlassBackgroundTone {get {self[GlassBackgroundToneKey.self]} set {self[GlassBackgroundToneKey.self]=newValue}}
 }
 extension View {
-    func desktopAppearance(_ preferences:DesktopPreferences)->some View {
+    func desktopAppearance(_ preferences:DesktopPreferences, quota: QuotaSurface = .workbench)->some View {
         self.modifier(PulsePowerEnvironment()).environment(\.pulseStyle, preferences.style)
+            .environment(\.quotaPrecision, preferences.precision(for: quota))
             .environment(\.ringCenterContent,preferences.ringCenter)
             .environment(\.ringOuterColor,RingPalette.color(preferences.outerRingColor,fallback:preferences.style.accent))
             .environment(\.ringInnerColor,RingPalette.color(preferences.innerRingColor,fallback:preferences.style.companion))
@@ -259,6 +271,7 @@ extension EnvironmentValues {
 }
 
 struct QuotaRing: View {
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.ringCenterContent) private var center
     @Environment(\.ringOuterColor) private var outerColor
     @Environment(\.ringInnerColor) private var innerColor
@@ -269,7 +282,7 @@ struct QuotaRing: View {
     var resetCredits:Int? = nil
     private var valid: Double? { guard !stale, let remaining, remaining.isFinite else { return nil }; return max(0,min(100,remaining)) }
     private var balance: String { credits?.display(fresh:!stale,compact:true) ?? "—" }
-    private var percent:String {valid.map{String(format:"%.0f",$0)} ?? "—"}
+    private var percent: String { precision.number(valid) }
     private var centerColor:Color {center == .percentage ? outerColor:innerColor}
     private var centerText:String {
         if stale { return "—" }
@@ -293,15 +306,15 @@ struct QuotaRing: View {
                 .padding(size*0.105)
             VStack(spacing:size*0.015) {
                 Text(centerText).font(.system(size:size*(center == .credit ? 0.205:0.27),weight:.semibold,design:.rounded)).monospacedDigit()
-                    .foregroundStyle(stale ? Color.secondary:centerColor).lineLimit(1).minimumScaleFactor(0.5)
+                    .foregroundStyle(stale ? Color.secondary:centerColor).lineLimit(1).minimumScaleFactor(0.32)
                 if size>=60 {Text(centerUnit).font(.system(size:max(8,size*0.095))).foregroundStyle(centerColor)}
-                if size>=52 {Text(stale ? "—" : center == .percentage ? balance+" cr":percent+"%")
+                if size>=52 {Text(stale ? "—" : center == .percentage ? balance+" cr":precision.percent(valid))
                     .font(.system(size:max(8,size*0.115),weight:.medium)).foregroundStyle(stale ? Color.secondary:(center == .credit ? outerColor:innerColor))
                     .lineLimit(1).minimumScaleFactor(0.5)}
             }.frame(width:size*0.56)
         }.padding(width/2).frame(width:size,height:size)
             .accessibilityElement(children:.ignore)
-            .accessibilityLabel(stale ? "额度、Credit 余额与重置次数待更新" : "剩余额度 \(valid.map{String(format:"%.0f%%",$0)} ?? "待更新")，Credit 余额 \(credits?.display(fresh:true) ?? "未提供")，可用重置次数 \(resetCredits.map{String($0)} ?? "未提供") 次")
+            .accessibilityLabel(stale ? "额度、Credit 余额与重置次数待更新" : "剩余额度 \(valid.map { precision.percent($0) } ?? "待更新")，Credit 余额 \(credits?.display(fresh:true) ?? "未提供")，可用重置次数 \(resetCredits.map{String($0)} ?? "未提供") 次")
             .help("外环表示套餐剩余百分比；环内可切换显示。Credit 余额和可用重置次数独立，内环标识不表示比例。")
     }
 }
@@ -347,6 +360,7 @@ struct QuotaTrendScale {
 }
 
 struct Sparkline: View {
+    @Environment(\.quotaPrecision) private var precision
     let points: [QuotaPoint]
     var tint:Color = pulseMint
     var body: some View {
@@ -354,11 +368,12 @@ struct Sparkline: View {
         HStack(spacing: 6) {
             if points.count >= 2, let first = points.first, let last = points.last {
                 VStack {
-                    Text(String(format: "%.0f%%", scale.upper))
+                    Text(precision.percent(scale.upper))
                     Spacer(minLength: 0)
-                    Text(String(format: "%.0f%%", scale.lower))
+                    Text(precision.percent(scale.lower))
                 }.font(.system(size: 9)).monospacedDigit().foregroundStyle(.secondary)
-                    .frame(width: 30, alignment: .trailing)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 30, alignment: .trailing)
                 GeometryReader { geo in
                     Path { path in
                         for (i, point) in points.enumerated() {
@@ -376,6 +391,7 @@ struct Sparkline: View {
 }
 
 struct PulseCard: View {
+    @Environment(\.quotaPrecision) private var precision
     let snapshot: PulseSnapshot
     var compact = false
     var expanded = false
@@ -457,7 +473,8 @@ struct PulseCard: View {
                     Text("近一小时 · 自动缩放")
                     Spacer(minLength: 4)
                     if let first = snapshot.primary?.history.first, let last = snapshot.primary?.history.last {
-                        Text(String(format: "%.0f%% → %.0f%%", first.remaining, last.remaining)).monospacedDigit()
+                        Text(precision.percent(first.remaining) + " → " + precision.percent(last.remaining)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }.font(smallCaption).foregroundStyle(mutedInk)
                 Divider().overlay(.white.opacity(0.06))

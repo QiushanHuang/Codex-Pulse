@@ -1,3 +1,4 @@
+import {DirectSession,directBase,scanDirect} from './direct-keyboard.mjs';
 import {DeviceDiscovery,GHubKeyboardSession,deviceKey} from './device-adapters.mjs';
 import {JsonFileCache,PreviewPublisher,WakeSignal,shouldReportInput} from './runtime-efficiency.mjs';
 export {JsonFileCache,PreviewPublisher,WakeSignal};
@@ -397,6 +398,27 @@ export function ambientPlan(base,snapshot,now,settings,previousKey){
  return {frames,key,length:1,speed:64,pollMs:realtime?64:500,mode:state.mode,activeCount:state.activeCount,style:styleAt(state.activeCount,settings)};
 }
 
+// HID++ accepts a frame in RAM, not a G HUB keyframe program. Compute only
+// the frame due now and advance by time rather than queueing obsolete frames.
+export function directPlan(base,snapshot,now,options={}){
+  const settings=normalizeSettings(options);
+  const state=lightingState(snapshot,now);
+  if(snapshot.brightnessTest===true)state.mode='brightness-test';
+  const preset=settings.ambientEnabled&&state.mode!=='brightness-test'
+    ? ambientPresets.find(p=>p.id===settings.ambientPreset):null;
+  const visible=settings.globalBrightness>0;
+  const events=preset && visible && settings.otherBrightness>0
+    ? activeAmbientInputs(preset,now,snapshot.ambientEvents,settings.ambientPeriod):[];
+  const moving=visible && (state.mode!=='idle' && state.mode!=='brightness-test' ||
+    (preset && settings.otherBrightness>0 && (preset.category==='loop'||events.length>0)));
+  const colors=preset?ambientRenderer(preset,settings,events)(now)
+    :settings.lowLight.enabled?lowLightColors(settings.lowLight):null;
+  const functional=preset?{...settings,otherColorEnabled:false}:settings;
+  const frame=buildFrame(base,state,ambientFunctionalPhase(state,now,settings),functional,colors);
+  return {frames:[frame],length:1,speed:80,mode:state.mode,style:styleAt(state.activeCount,settings),
+    activeCount:state.activeCount,pollMs:moving?80:500};
+}
+
 export function previewSnapshot(snapshot,preview,now){
   const duration=Number.isFinite(preview?.duration)?Math.max(2,Math.min(40,preview.duration)):8;
   if(!preview||!['running','completed','reset','low','brightness-test'].includes(preview.scene)||now-preview.startedAt<0||now-preview.startedAt>=duration)return snapshot;
@@ -468,6 +490,7 @@ async function main() {
   // A prior worker may have left an active preview on disk; invalidate it once.
   let published=fs.existsSync(previewFile),lastDemoRequest=null;
   let hub=null,device=null,base=null,locked=false,stopping=false,lastSent=null,power=null,appliedPower=null;
+  let provider='ghub';
   const alerts=new AlertPlayback();
   const wake=new WakeSignal();
   const configReader=new JsonFileCache(path.join(directory,'config.json'));
@@ -487,7 +510,8 @@ async function main() {
           // Read the current selection for explicit preview clicks: a config
           // change may have arrived while a G HUB operation was awaiting a reply.
           const current=configReader.read();
-          if(!current.lighting||!session.activeKey||e.deviceKey!==session.activeKey||e.deviceKey!==current.selectedDeviceKey)return;
+          const target=provider==='hidpp'?direct.activeKey:session.activeKey;
+          if(!current.lighting||!target||e.deviceKey!==target||e.deviceKey!==current.selectedDeviceKey)return;
         }else if(!inputEnabled)return;
         if(!ambientKeys.some(k=>!k.protected&&k.id===e.id))return;
         if(e.source==='physical')inputCount++;
@@ -503,8 +527,8 @@ async function main() {
       if(status==='error')publisher.invalidate();else publisher.clear();
       if(published){atomic(previewFile,{active:false,message,startedAt:Date.now()/1000});published=false;}
     }
-    const at=Date.now()/1000,key=status+message+JSON.stringify(appliedPower);
-    if(key!==lastReport||at-lastReportAt>=10){atomic(statusFile,{at,status,message,powerPolicy:appliedPower});lastReport=key;lastReportAt=at;}
+    const at=Date.now()/1000,key=provider+status+message+JSON.stringify(appliedPower);
+    if(key!==lastReport||at-lastReportAt>=10){atomic(statusFile,{at,provider,status,message,powerPolicy:appliedPower});lastReport=key;lastReportAt=at;}
   };
   function lock(){
     if(locked)return;
@@ -536,11 +560,14 @@ async function main() {
     return hub;
   }
   let inventoryStamp='';
-  const discovery=new DeviceDiscovery({connect:ensureHub,write:value=>{
+  const writeInventory=value=>{
     if(command==='status')return; // Diagnostics cannot overwrite a live worker's active target.
     const stamp=JSON.stringify(value);
     if(stamp!==inventoryStamp){atomic(path.join(directory,'devices.json'),value);inventoryStamp=stamp;}
-  }});
+  };
+  const discovery=new DeviceDiscovery({connect:ensureHub,write:writeInventory});
+  const direct=new DirectSession(directory,{write:writeInventory});
+  const hidBase=directBase();
   async function acquire(config){
     lock();await ensureHub();
     const changed=await session.select(discovery.devices,config.selectedDeviceKey);
@@ -574,17 +601,103 @@ async function main() {
     }
     hub?.close();hub=null;session.connectionLost();unlock();
   }
+  async function stopDirect(){
+    if(!direct.started)return;
+    inputEvents.length=0;lastDemoRequest=null;lastSent=null;
+    try{await direct.release();}finally{unlock();}
+  }
+  async function ensureReleased(){
+    if(!direct.started && direct.pending){
+      lock();
+      try{await direct.recover();}finally{unlock();}
+    }
+  }
+  function unavailable(config,message){
+    writeInventory({at:Date.now()/1000,provider,status:'unavailable',message,
+      devices:[],selectedKey:config?.selectedDeviceKey??null,activeKey:null});
+  }
+  function renderInput(snapshot,config,now){
+    const inputReport={at:now,enabled:inputEnabled,reactiveMode,receivedCount:inputCount};
+    if(shouldReportInput(lastInputReport,inputReport)){
+      atomic(path.join(directory,'input-worker.json'),inputReport);
+      lastInputReport=inputReport;
+    }
+    while(inputEvents.length&&now-inputEvents[0].at>=8)inputEvents.shift();
+    const live={...snapshot,ambientEvents:inputEvents.slice(),events:alerts.events(snapshot,now)};
+    const displayed=live.events.some(e=>e.kind==='reset')?live:previewSnapshot(live,config.preview,now);
+    return {live,displayed,demoRequest:displayed!==live?config.preview?.startedAt:null};
+  }
+  function reportPlan(name,plan,demo){
+    const runLabel=plan.activeCount+' 个任务 · '+STYLE_NAMES[plan.style][Math.max(0,Math.min(3,plan.activeCount-1))];
+    const labels={'brightness-test':'满亮白光自检','reset-flash':'重置同步快闪','reset-glow':'重置收尾','complete-wave':'结束绿光上涌','complete-settle':'结束确认','running':runLabel,'idle':'等待任务','attention':'任务需要关注'};
+    report('connected',name+' · '+labels[plan.mode]+(demo?'（演示）':''));
+  }
+  async function tickDirect(config){
+    const enabled=config.lighting===true;
+    if(direct.started&&(!enabled||direct.selection!==config.selectedDeviceKey))await stopDirect();
+    await direct.refresh(config);
+    const inventory=direct.inventory();
+    if(inventory.status!=='ready'){
+      report('error',inventory.message);return 1000;
+    }
+    if(!enabled){
+      report('off','G913 直连就绪，灯光由键盘控制');return 500;
+    }
+    const target=inventory.devices.find(d=>d.selectable && d.key===config.selectedDeviceKey);
+    if(!target){report('error','请明确选择已连接的 G913，不会自动切换设备。');return 1000;}
+    const fresh=s=>Number.isFinite(s.generatedAt)&&Math.abs(Date.now()/1000-s.generatedAt)<30;
+    if(!fresh(snapshotReader.read())){
+      await stopDirect();report('stale','后台数据过期，已停止直连灯效');return 1000;
+    }
+    if(!direct.started){
+      if(stopping)return 0;
+      lock();
+      report('connecting','正在验证 G913 和灯光控制权');
+      await direct.start(target.key);
+    }
+    // A user can switch, stop or edit a preview during the wireless handshake.
+    const current=configReader.read(),snapshot=snapshotReader.read();
+    if(stopping||current.keyboardProvider!=='hidpp'||current.selectedDeviceKey!==target.key||
+       current.lighting!==true||!fresh(snapshot)){
+      await stopDirect();report('off','已停止直连灯效');return 100;
+    }
+    const now=Date.now()/1000;
+    const {displayed,live,demoRequest}=renderInput(snapshot,current,now);
+    const plan=directPlan(hidBase,displayed,now,current.lightSettings);
+    const sent=await direct.send(plan.frames[0]);
+    if(sent||demoRequest!==lastDemoRequest){
+      publisher.update(plan,Date.now()/1000,{deviceKey:direct.activeKey,demo:displayed!==live,requestAt:demoRequest});
+      lastDemoRequest=demoRequest;
+    }
+    publisher.publish(Date.now()/1000);
+    reportPlan('G913 直连',plan,displayed!==live);
+    return Math.max(16,plan.pollMs-(Date.now()/1000-now)*1000);
+  }
   for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{stopping=true;wake.wake();});
   try{
+    if(command!=='run'&&fs.existsSync(configReader.file)){
+      provider=configReader.read().keyboardProvider??'ghub';
+      if(!['ghub','hidpp'].includes(provider))throw Error('未知的键盘连接方式');
+    }
+    if(command==='status'&&provider==='hidpp'){
+      const {state}=await scanDirect();
+      console.log(JSON.stringify({provider,state}));return;
+    }
+    if(command==='test'&&provider==='hidpp')throw Error('请在直连键盘的联动规则中使用演示');
     if(command==='status'){
       const config=configReader.read();await discovery.refresh(config);
       console.log(JSON.stringify({devices:discovery.devices.map(d=>({model:d.deviceModel,connection:d.displayConnectionType,state:d.state})),selectedKey:config.selectedDeviceKey??null}));return;
     }
     if(command==='restore'){
+      await ensureReleased();
+      if(provider==='hidpp'&&!recovery()){
+        lock();report('restored','没有待恢复的直连会话');console.log('没有待恢复的直连会话');return;
+      }
       lock();await ensureHub();await release();
       report('restored','G HUB 已接管灯光');console.log('G HUB 已接管灯光，无残留临时预览');return;
     }
     if(command==='test'){
+      await ensureReleased();
       const config=configReader.read();await discovery.refresh(config);await acquire(config);
       const profile=(await hub.call('GET','/profile/active')).id;
       const beforeProfile=await hub.call('GET','/profile',{id:profile});
@@ -619,10 +732,27 @@ async function main() {
     while(!stopping){
       let nextPoll=500;
       try{
-        const config=configReader.read(),enabled=config.lighting;
+        const config=configReader.read(),enabled=config.lighting===true;
+        const next=config.keyboardProvider??'ghub';
+        if(!['ghub','hidpp'].includes(next))throw Error('未知的键盘连接方式，已暂停联动');
+        if(next!==provider){
+          await stopDirect();
+          if(hub||session.device)await disconnect();
+          inputEvents.length=0;reactiveMode=false;lastDemoRequest=null;lastSent=null;
+          discovery.next=0;direct.next=0;provider=next;
+          report('connecting','正在切换键盘连接方式');
+        }
+        await ensureReleased();
         inputEnabled=config.lightSettings?.ambientInputEnabled===true;
         reactiveMode=enabled&&config.lightSettings?.ambientEnabled===true&&ambientPresets.find(p=>p.id===config.lightSettings?.ambientPreset)?.category==='reactive';
+        if(provider==='hidpp'){
+          if(recovery())throw Error('原 G HUB 灯效尚未归还，请先切回 G HUB 恢复');
+          nextPoll=await tickDirect(config);
+          if(!stopping)await wake.wait(nextPoll);
+          continue;
+        }
         const scanned=await discovery.refresh(config,session.activeKey);
+        if(configReader.read().keyboardProvider==='hidpp')continue;
         if(!hub||hub.ws?.readyState!==WebSocket.OPEN){
           if(session.activeKey){session.connectionLost();discovery.publish(null);}
           report('error','G HUB 暂不可用，等待下次发现');await wake.wait(1000);continue;
@@ -639,19 +769,18 @@ async function main() {
         // Every scan revalidates the selected device. A changed/offline selection
         // can never keep sending frames to the previous or first-listed keyboard.
         if(!session.device||scanned||deviceKey(session.device)!==config.selectedDeviceKey)await acquire(config);
+        const staysSelected=()=>{
+          const current=configReader.read();
+          return !stopping && (current.keyboardProvider??'ghub')==='ghub' && current.lighting===true &&
+            current.selectedDeviceKey===config.selectedDeviceKey;
+        };
+        if(!staysSelected())continue;
         try{appliedPower=await power.apply(config.lightSettings);}
         catch(error){report('error',`灯光省电设置未应用：${error.message}`);await new Promise(r=>setTimeout(r,3000));continue;}
         {
+          if(!staysSelected())continue;
           const now=Date.now()/1000;
-          const inputReport={at:now,enabled:inputEnabled,reactiveMode,receivedCount:inputCount};
-          if(shouldReportInput(lastInputReport,inputReport)){
-            atomic(path.join(directory,'input-worker.json'),inputReport);
-            lastInputReport=inputReport;
-          }
-          while(inputEvents.length&&now-inputEvents[0].at>=8)inputEvents.shift();
-          const live={...snapshot,ambientEvents:inputEvents.slice(),events:alerts.events(snapshot,now)};
-          const displayed=live.events.some(e=>e.kind==='reset')?live:previewSnapshot(live,config.preview,now);
-          const demoRequest=displayed!==live ? config.preview?.startedAt:null;
+          const {live,displayed,demoRequest}=renderInput(snapshot,config,now);
           if(demoRequest!==lastDemoRequest){
             lastSent=null;
             if(demoRequest!=null)await hub.call('SET',`/lighting/${device.id}/mode/wake`,{});
@@ -662,24 +791,40 @@ async function main() {
           if(plan.key!==lastSent){
             const {frames,speed,length}=plan;
             if(plan.mode==='brightness-test')await hub.call('SET',`/lighting/${device.id}/mode/wake`,{});
+            if(!staysSelected())continue;
             await send(frames[0],frames.length>1?animationPayload(device.id,frames,speed,length):null);lastSent=plan.key;
             publisher.update(plan,Date.now()/1000,{deviceKey:session.activeKey,demo:displayed!==live,requestAt:config.preview?.startedAt??null});
           }
           publisher.publish(now);
-          const runLabel=`${plan.activeCount} 个任务 · ${STYLE_NAMES[plan.style][Math.max(0,Math.min(3,plan.activeCount-1))]}`;
-          const labels={'brightness-test':'满亮白光自检','reset-flash':'重置同步快闪','reset-glow':'重置柔光收尾','complete-wave':'轮次结束扩散','complete-settle':'结束确认','running':runLabel,'idle':'等待任务','attention':'任务需要关注'};
-          report('connected',`${device.displayName} · ${labels[plan.mode]}${displayed!==live?'（演示）':''}`);
+          reportPlan(device.displayName,plan,displayed!==live);
         }
       }catch(error){
-        try{await disconnect();}catch{hub?.close();hub=null;session.connectionLost();unlock();}
-        discovery.publish(null);
-        report('error',String(error.message));await wake.wait(1000);
+        let failure=error;
+        try{await stopDirect();}catch(problem){failure=problem;}
+        try{
+          if(provider==='ghub'||hub||session.device)await disconnect();
+          else unlock();
+        }catch{hub?.close();hub=null;session.connectionLost();unlock();}
+        let requested;try{requested=configReader.read();}catch{}
+        const message=String(failure.message);
+        if(provider==='hidpp'||direct.pending||requested?.keyboardProvider==='hidpp'){
+          provider=requested?.keyboardProvider==='hidpp'?'hidpp':'ghub';
+          unavailable(requested,direct.pending?'请退出其他灯控程序，将原键盘关机再开机后重新查找。':
+            fs.existsSync(backupFile)?'原 G HUB 预览未归还，请先打开 G HUB 并切回 G HUB 模式。':message);
+          direct.next=0;discovery.next=0;
+        }else discovery.publish(null);
+        report('error',message);if(!stopping)await wake.wait(direct.pending?4000:1000);
       }
       await wake.wait(nextPoll);
     }
   }finally{
     inputSocket?.close();
-    if(command==='status'){hub?.close();unlock();}
+    if(command!=='run'&&command!=='test'){hub?.close();unlock();}
+    else if(provider==='hidpp'||direct.started){
+      try{await stopDirect();if(!direct.pending)report('restored','G913 灯光已交还键盘');}
+      catch(error){report('error',String(error.message));}
+      finally{hub?.close();unlock();}
+    }
     else try{await disconnect();}catch{report('error','释放预览失败，请在 G HUB 关闭灯效预览；恢复记录已保留');hub?.close();session.connectionLost();discovery.publish(null);unlock();}
   }
 }

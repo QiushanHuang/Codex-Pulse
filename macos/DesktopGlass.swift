@@ -187,6 +187,7 @@ struct DesktopGlassSurface<Content: View>: NSViewRepresentable {
     @Environment(\.ringOuterColor) private var outer
     @Environment(\.ringInnerColor) private var inner
     @Environment(\.ringCenterContent) private var center
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
 
@@ -196,6 +197,7 @@ struct DesktopGlassSurface<Content: View>: NSViewRepresentable {
             .environment(\.ringOuterColor, outer)
             .environment(\.ringInnerColor, inner)
             .environment(\.ringCenterContent, center)
+            .environment(\.quotaPrecision, precision)
             .environment(\.glassMaterial, material)
             .environment(\.glassTransparency, transparency)
             .environment(\.glassBackgroundTone, backgroundTone)

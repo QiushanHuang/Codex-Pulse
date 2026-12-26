@@ -17,6 +17,7 @@ struct DesktopQuotaRing:View {
 struct DesktopQuotaMeter:View {
     let remaining:Double?
     let stale:Bool
+    @Environment(\.quotaPrecision) private var precision
     private var fraction:CGFloat {guard let remaining,remaining.isFinite else{return 0};return CGFloat(max(0,min(100,remaining))/100)}
     private var color:Color {stale ? .gray:(remaining ?? 100)<=10 ? .red:pulseMint}
     var body:some View {
@@ -25,11 +26,12 @@ struct DesktopQuotaMeter:View {
                 .overlay(alignment:.leading) {Capsule().fill(color).frame(width:geometry.size.width*fraction)}
         }.frame(height:5)
             .accessibilityElement().accessibilityLabel("剩余额度")
-            .accessibilityValue(remaining.map{String(format:"%.0f%%",$0)} ?? "未知")
+            .accessibilityValue(stale || remaining?.isFinite != true ? "未知" : precision.percent(remaining))
     }
 }
 
 struct SidebarHandle: View {
+    @Environment(\.quotaPrecision) private var precision
     let snapshot: PulseSnapshot
     var handleStyle: SidebarHandleStyle = .bar
     var handleColor: String? = nil
@@ -61,7 +63,7 @@ struct SidebarHandle: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("打开用量总览")
-        .accessibilityValue(quota.summary)
+        .accessibilityValue(quota.summary(precision))
     }
 }
 

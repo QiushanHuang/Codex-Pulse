@@ -74,7 +74,7 @@ private struct StickyExpansionContent:View {
                     .help("打开工作台").accessibilityLabel("打开工作台")
                 Button(action:close) {Image(systemName:"xmark")}.help("收起临时详情").accessibilityLabel("收起临时详情")
             }.font(.system(size:10)).buttonStyle(.plain)),drawsSurface:false)
-            .desktopAppearance(model.desktopPreferences)
+            .desktopAppearance(model.desktopPreferences, quota: .sticky)
             .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
             .environment(\.locale,Locale(identifier:"zh_CN"))
     }

@@ -2,16 +2,47 @@ import Foundation
 import Darwin
 import CoreFoundation
 
+enum KeyboardProvider: String, CaseIterable, Identifiable {
+    case ghub, hidpp
+    var id: Self { self }
+    var title: String { self == .ghub ? "G HUB" : "LIGHTSPEED 直连" }
+
+    func accepts(_ key: String) -> Bool {
+        let prefix = rawValue + ":"
+        return key.hasPrefix(prefix) && !key.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct KeyboardSelection: Equatable {
+    let provider: KeyboardProvider
+    let key: String?
+
+    static func read(_ config: [String: Any]) throws -> Self {
+        let provider: KeyboardProvider
+        if let raw = config["keyboardProvider"] {
+            guard let id = raw as? String, let value = KeyboardProvider(rawValue: id) else {
+                throw PulseConfigurationStore.Failure.invalid
+            }
+            provider = value
+        } else { provider = .ghub }
+        let raw = config["selectedDeviceKey"]
+        if raw == nil || raw is NSNull { return Self(provider: provider, key: nil) }
+        guard let key = raw as? String, provider.accepts(key) else { throw PulseConfigurationStore.Failure.invalid }
+        return Self(provider: provider, key: key)
+    }
+}
+
 struct PulseConfigurationStore {
     let directory:URL
     var file:URL {directory.appendingPathComponent("config.json")}
     enum Failure:LocalizedError {
-        case invalid, newerVersion, lock
+        case invalid, newerVersion, lock, keyboardChanged
         var errorDescription:String? {
             switch self {
             case .invalid:return "设置文件无法读取，已保留原文件。请在诊断中检查后重试。"
             case .newerVersion:return "设置来自更新版本，当前版本不会覆盖它。"
             case .lock:return "暂时无法保存设置，请稍后重试。"
+            case .keyboardChanged:return "键盘或连接方式已变化，请重新确认设备后再操作。"
             }
         }
     }
@@ -66,9 +97,9 @@ struct PulseConfigurationStore {
         try data.write(to:file,options:.atomic)
         try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
     }
-    @discardableResult func update(_ change:(inout [String:Any])->Void) throws ->[String:Any] {
+    @discardableResult func update(_ change:(inout [String:Any]) throws ->Void) throws ->[String:Any] {
         try locked {
-            var config=try read();change(&config);try write(config);return config
+            var config=try read();try change(&config);try write(config);return config
         }
     }
     @discardableResult func migrate(legacySignature:String?) throws ->[String:Any] {
@@ -83,7 +114,7 @@ struct PulseConfigurationStore {
             config["schemaVersion"]=2
             config["appearance"]=config["appearance"] as? String ?? "system"
             var profiles=config["deviceProfiles"] as? [String:Any] ?? [:]
-            if let signature=legacySignature,!signature.isEmpty {
+            if let signature=legacySignature,!signature.isEmpty,config["keyboardProvider"] == nil {
                 let key="ghub:"+signature
                 config["selectedDeviceKey"]=key
                 profiles[key]=["lightSettings":config["lightSettings"] as? [String:Any] ?? [:]]
@@ -102,28 +133,82 @@ struct PulseConfigurationStore {
             config["windowSettings"]=preferences
         }
     }
-    @discardableResult func saveLightSettings(_ settings:[String:Any]) throws ->[String:Any] {
+    // Check the selection inside the same lock as the write. A delayed color
+    // edit, preview, or enable action must never retarget another keyboard.
+    @discardableResult func updateKeyboard(expected: KeyboardSelection?,
+        _ change: (inout [String: Any], KeyboardSelection) throws -> Void) throws -> [String: Any] {
         try update {config in
-            config["lightSettings"]=settings
-            if let key=config["selectedDeviceKey"] as? String,!key.isEmpty {
-                var profiles=config["deviceProfiles"] as? [String:Any] ?? [:]
-                var profile=profiles[key] as? [String:Any] ?? [:]
-                profile["lightSettings"]=settings;profiles[key]=profile;config["deviceProfiles"]=profiles
-            }
+            let current = try KeyboardSelection.read(config)
+            if let expected, current != expected { throw Failure.keyboardChanged }
+            try change(&config, current)
         }
     }
-    @discardableResult func selectDevice(_ key:String,defaults:[String:Any]) throws ->[String:Any] {
-        try update {config in
-            var profiles=config["deviceProfiles"] as? [String:Any] ?? [:]
-            let previous=config["selectedDeviceKey"] as? String
-            if let previous,!previous.isEmpty {
-                var profile=profiles[previous] as? [String:Any] ?? [:]
-                profile["lightSettings"]=config["lightSettings"] as? [String:Any] ?? [:];profiles[previous]=profile
+
+    private func saveProfile(_ settings: [String: Any], for key: String?, in config: inout [String: Any]) {
+        guard let key else { return }
+        var profiles = config["deviceProfiles"] as? [String: Any] ?? [:]
+        var profile = profiles[key] as? [String: Any] ?? [:]
+        profile["lightSettings"] = settings
+        profiles[key] = profile
+        config["deviceProfiles"] = profiles
+    }
+
+    /// A saved route remembers the selection and edits made while no device
+    /// was selected. The active root fields remain compatible with G HUB builds.
+    @discardableResult func switchProvider(_ next: KeyboardProvider, expected: KeyboardSelection,
+        pending: [String: Any]? = nil, at: Double = Date().timeIntervalSince1970) throws -> [String: Any] {
+        try updateKeyboard(expected: expected) { config, current in
+            guard current.provider != next else { throw Failure.keyboardChanged }
+            if let raw = config["keyboardProviderProfiles"], !(raw is [String: Any]) { throw Failure.invalid }
+            var routes = config["keyboardProviderProfiles"] as? [String: Any] ?? [:]
+            for provider in KeyboardProvider.allCases {
+                guard let raw = routes[provider.rawValue] else { continue }
+                guard let record = raw as? [String: Any] else { throw Failure.invalid }
+                if let rawKey = record["selectedDeviceKey"], !(rawKey is NSNull) {
+                    guard let key = rawKey as? String, provider.accepts(key) else { throw Failure.invalid }
+                }
+                if let value = record["lightSettings"], !(value is [String: Any]) { throw Failure.invalid }
             }
-            var profile=profiles[key] as? [String:Any] ?? [:]
-            let settings=profile["lightSettings"] as? [String:Any] ?? (previous == nil ? config["lightSettings"] as? [String:Any] ?? defaults:defaults)
-            profile["lightSettings"]=settings;profiles[key]=profile
-            config["deviceProfiles"]=profiles;config["selectedDeviceKey"]=key;config["lightSettings"]=settings
+            let settings = pending ?? config["lightSettings"] as? [String: Any] ?? [:]
+            saveProfile(settings, for: current.key, in: &config)
+            var record = routes[current.provider.rawValue] as? [String: Any] ?? [:]
+            record["selectedDeviceKey"] = current.key
+            record["lightSettings"] = settings
+            routes[current.provider.rawValue] = record
+            let saved = routes[next.rawValue] as? [String: Any]
+            let key = saved?["selectedDeviceKey"] as? String
+            let profiles = config["deviceProfiles"] as? [String: Any]
+            let profile = key.flatMap { profiles?[$0] as? [String: Any] }
+            config["keyboardProviderProfiles"] = routes
+            config["keyboardProvider"] = next.rawValue
+            config["selectedDeviceKey"] = key
+            config["lightSettings"] = profile?["lightSettings"] as? [String: Any]
+                ?? saved?["lightSettings"] as? [String: Any] ?? settings
+            config["lighting"] = false
+            config.removeValue(forKey: "preview")
+            config["deviceScanRequest"] = at
+        }
+    }
+
+    @discardableResult func saveLightSettings(_ settings:[String:Any], expected: KeyboardSelection? = nil) throws ->[String:Any] {
+        try updateKeyboard(expected: expected) { config, current in
+            config["lightSettings"]=settings
+            saveProfile(settings, for: current.key, in: &config)
+        }
+    }
+    @discardableResult func selectDevice(_ key:String,defaults:[String:Any], expected: KeyboardSelection? = nil,
+                                         pending: [String: Any]? = nil) throws ->[String:Any] {
+        try updateKeyboard(expected: expected) { config, current in
+            guard current.provider.accepts(key) else { throw Failure.invalid }
+            let prior = pending ?? config["lightSettings"] as? [String: Any] ?? defaults
+            saveProfile(prior, for: current.key, in: &config)
+            let profiles = config["deviceProfiles"] as? [String: Any]
+            let profile = profiles?[key] as? [String: Any]
+            let settings = profile?["lightSettings"] as? [String: Any] ?? (current.key == nil ? prior : defaults)
+            saveProfile(settings, for: key, in: &config)
+            config["selectedDeviceKey"] = key
+            config["lightSettings"] = settings
+            if current.provider == .hidpp { config["lighting"] = false }
             config.removeValue(forKey:"preview")
         }
     }

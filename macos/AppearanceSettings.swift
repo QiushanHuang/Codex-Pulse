@@ -192,8 +192,12 @@ struct AppearanceSettings: View {
                     .accessibilityLabel("工作台卡片圆角")
                 Text("\(Int(theme.cornerRadius)) 点").monospacedDigit().frame(width: 51, alignment: .trailing)
             }
-            Stepper("总览最多显示 \(theme.queueLimit) 个会话", value: Binding(get: { theme.queueLimit },
-                    set: { model.saveDesktopSettings(["queueLimit": $0]) }), in: 3...12)
+            Toggle("总览会话随窗口高度展开", isOn: toggle("automaticQueue", theme.automaticQueue))
+                .help("展开后可以直接在总览滚动浏览最近 30 个会话。关闭后可自行限制列表长度。")
+            if !theme.automaticQueue {
+                Stepper("总览最多显示 \(theme.queueLimit) 个会话", value: Binding(get: { theme.queueLimit },
+                        set: { model.saveDesktopSettings(["queueLimit": $0]) }), in: 3...12)
+            }
             if theme.layout != .focus {
                 Divider()
                 HStack(spacing: 24) {
@@ -347,11 +351,11 @@ struct LookPreview: View {
     }
 
     private func ring(travel: CGFloat) -> some View {
-        MiniRingInteraction(summary: "示例额度", remaining: 62, credits: PulseCredits(balance: 128.5, unlimited: false),
+        MiniRingInteraction(summary: "示例额度", remaining: 62.35, credits: PulseCredits(balance: 128.5, unlimited: false),
                             center: preferences.ringCenter, resetCredits: 2, warnsInRed: preferences.miniRingLowWarning,
                             samplePosition: RingSamplePosition(fraction: position, travel: travel) { position = $0 },
                             makeMenu: { NSMenu() })
-            .frame(width: 94, height: 94).desktopAppearance(preferences)
+            .frame(width: 94, height: 94).desktopAppearance(preferences, quota: .sticky)
             .environment(\.colorScheme, preferences.prefersDarkGlass ? .dark : scheme)
     }
 }

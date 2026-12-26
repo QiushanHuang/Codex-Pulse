@@ -6,8 +6,14 @@
 
 ## Everyday use
 
-Launch Codex Pulse after signing in to Codex. In **总览** (Overview), select **需要关注**
-or **运行中** to open the matching sessions. Select a session to inspect it in **任务** (Tasks).
+Launch Codex Pulse after signing in to Codex. In **总览** (Overview), click **需要关注**,
+**运行中** or **轮次结束** to filter sessions in place. Click again to clear the filter.
+Use the **状态优先** menu to sort by status, recent activity or cumulative Tokens.
+Resize the window to see more rows. Scroll in the list or use the arrows beside the
+visible range to move one screen at a time. Select a session to inspect it in **任务** (Tasks).
+On taller windows the right column can show the three highest session totals. Select
+one to open its comparison. These are local session totals, separate from account usage.
+
 Use **⌘F** to search the latest 30 local unarchived sessions by name or ID. Switch to
 **用量对比** to compare cumulative Token counts. Press **Esc** to clear the query while
 keeping the status filter. Press **⌘O**, double-click a task, or use the arrow on its
@@ -20,6 +26,16 @@ reset time. Consumption estimates require at least five minutes of continuous ob
 **账号 Token** shows daily and weekly service totals. **时段分析** lets you select a
 time range for locally recorded Credit, quota and task Token history.
 
+**Quota decimal places.** Go to **额度与用量 → 额度窗口 → 小数位**
+to set **总览与详情** (workbench), **侧边栏** (sidebar) and **便签与圆环** (sticky cards and
+mini ring) independently. You can also right-click the sidebar or a sticky card and
+choose **额度小数位**. For the mini ring, choose **环内显示 → 剩余百分比** to center the number.
+Automatic shows up to two fractional digits and omits trailing zeros. The other
+choices round to a whole percentage, one digit or two. The current [Codex App Server
+schema](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
+uses integer percentages. A reading of 76% displayed as 76.00% still has whole-percent
+resolution. This setting leaves Credit balances, raw measurements, alert thresholds and lighting unchanged.
+
 The menu-bar waveform offers Open, Sticky Mode, Settings and Quit. Settings switches
 between a plain waveform and a waveform with a lower quota arc. The arc represents
 the lowest remaining main Codex quota; unavailable data has a dashed arc. Appearance
@@ -28,11 +44,13 @@ In **Settings → 通用**, choose whether to include a percentage or task count
 to the icon. ▶ counts running sessions and ! counts sessions that need attention.
 Task and quota notifications are under **Settings → 提醒与通知**.
 
-### Appearance and layout in the current source build
+### Appearance and layout
 
 Open **外观与布局** in the workbench or Settings. Choose a recipe, or set the two
 colors, navigation material, interaction feedback, overview layout and density
-individually. The three view buttons on Overview also switch layouts. Drag the
+individually. The three view buttons on Overview also switch layouts. Under **布局**,
+**总览会话随窗口高度展开** lets you browse up to 30 sessions. Turn it off to set a limit
+of 3–12 sessions. Existing custom limits are preserved. Drag the
 sample ring to check the material against different backgrounds. Double-click to
 reset its preview position. Store up to eight named combinations locally. Replacing
 one requires confirmation. Undo restores the appearance before the last applied
@@ -44,10 +62,21 @@ earlier systems. Reduce Transparency uses solid backgrounds. Reduce Motion takes
 priority. Low Power Mode pauses extra effects by default.
 The standalone **Codex Pulse Preview** uses synthetic sessions and temporary preferences.
 
-Use **⌘⇧M** for sticky mode. The pin keeps this card above ordinary windows; it is not
-a promise to cover protected dialogs or every full-screen Space. Switching between
-the card and workbench hides the other window, preserving page state. Settings remains
-independent. Closing windows does not stop monitoring; Quit does.
+### Working across displays
+
+Click the waveform in the menu bar on the display you are using. **在此屏打开便签**
+brings the sticky card to that display. Click **在此屏开启侧边栏** to open the sidebar
+and its details. If it is already open elsewhere, choose **将侧边栏移至此屏**.
+This moves the existing sidebar for the current session. It preserves the saved
+display and follow-primary rule. To make a new location permanent, choose a
+display in Settings or drag the handle to an edge.
+
+Use **⌘⇧M** for sticky mode. Enable pinning to keep the card above ordinary windows.
+To inspect a task from the mini ring, select a temporary panel under **单击圆环临时展开**,
+open it and click its expand button. Closing the workbench, including from native
+full screen, leaves the original card and enabled sidebar available. Dismissing
+the temporary panel leaves the ring in place. Docking or deliberately closing the
+card keeps it hidden. Settings is independent. Quit Pulse to stop monitoring.
 
 The sticky card's size menu and **Settings → 便签与侧边栏** offer **Mini** (96 × 96),
 **Strip** (326 × 72), **Compact** (220 × 180), and **Standard** (344 × 400) in points.
@@ -102,6 +131,28 @@ macOS controls scheduling, so its timestamp matters. Open the app for fresh data
 To start at login, add `/Applications/Codex Pulse.app` to macOS Login Items.
 
 ## Device setup and effects
+
+### LIGHTSPEED direct connection
+
+A full-size **G913** with the matched LIGHTSPEED receiver (C547) and firmware can run with G HUB closed.
+In **设备** (⌘4), choose **LIGHTSPEED 直连**, quit G HUB and other RGB controllers,
+press Shift on the keyboard and click **查找设备**. Select the matching keyboard.
+With linking off, **试灯 2 秒** requests mint F1–F10 and a purple numpad, then
+returns RGB control to the keyboard. Check the physical colors yourself.
+The app verifies acknowledgement and release, not the optical result.
+
+Enable **键盘联动** separately for live status. Pulse sends temporary colors.
+Without an ambient preset, low light or a custom background, ordinary keys are
+dark during direct control. The keyboard manages its own dimming, sleep and
+hardware brightness. This mode does not rewrite onboard profiles or key assignments.
+Switching providers turns linking off and preserves separate device choices and colors.
+
+Only the full-size G913 with the matched receiver and firmware is supported here.
+Direct mode does not cover Bluetooth, a direct USB cable, G915, TKL or the mouse.
+If release cannot be confirmed, turn linking off, quit competing controllers,
+power-cycle the original keyboard and rescan. Do not delete recovery records.
+
+### G HUB connection
 
 1. Start G HUB, connect a full-size G913 using LIGHTSPEED or USB and disable onboard mode.
 2. In **设备**, explicitly select the supported layout. Pulse controls only one selected
@@ -205,24 +256,31 @@ a backup. If you enabled the legacy source login agent, first run
 
 ### 日常使用
 
-登录 Codex 后启动 Pulse。在**总览**点击**需要关注**或**运行中**，即可查看相应的会话。点击具体会话会打开它的**任务**详情。
+登录 Codex 后启动 Pulse。在**总览**点**需要关注**、**运行中**或**轮次结束**，就能原地筛选会话。再点一次或点筛选旁的 × 可恢复全部会话。
+点**状态优先**可改按最近活动或累计 Token 排序。拉高窗口能看到更多完整行。在列表内滚动，或点底部显示范围旁的上下箭头逐屏浏览。
+点会话查看**任务**详情。右栏空间足够时会列出累计 Token 最高的三个会话，点任一项可进入对比。这里统计本机会话的累计值，与账号按天、按周统计的用量分开显示。
+
 按 **⌘F** 可按名称或 ID 搜索本机最近 30 个未归档会话。切换到**用量对比**可比较累计 Token，也可以从详情回到 Codex。
 
 在**额度与用量**中选择额度窗口可查看其趋势和重置时间。消耗估计至少需要五分钟连续采样。
 **账号 Token** 可按天或周查看服务用量，**时段分析**可按时间范围查询本机记录的 Credit、额度和任务 Token 历史。
+
+**额度小数位**　进入**额度与用量 → 额度窗口 → 小数位**，可分别设置**总览与详情**、**侧边栏**和**便签与圆环**。在侧边栏或便签上点右键，选择**额度小数位**，也能单独调整该处。需要把百分比放在迷你圆环中央时，右键选择**环内显示 → 剩余百分比**。
+
+默认的**自动**最多保留两位小数，省略末尾的零。也可选**整数**、**1 位**或**2 位**。当前 [Codex 额度接口](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)的百分比为整数，76% 显示为 76.00% 时，末尾两位是补零。来源提供真实小数时，Pulse 会按选择显示。设置只影响百分比文字，Credit 余额、原始采样、提醒阈值和键盘灯效保持不变。
 
 菜单栏提供打开工作台、便签、设置和退出。设置中可选择纯波形或波形加下半环，
 半环表示主 Codex 窗口中最低剩余额度；数据不可用时显示虚线。
 在**设置 → 通用**中，可以让菜单栏图标旁显示额度、任务或两者。▶ 表示运行中，! 表示需要关注。
 任务提醒和额度重置通知移到**设置 → 提醒与通知**。服务状态与 Tibo 主页在菜单栏的**相关链接**中。
 
-### 外观与布局（当前源码版）
+### 外观与布局
 
 从工作台进入**外观与布局**。只想换总览排布时，点总览右上角的三个按钮即可。
 
 - **组合**提供晨露、潮汐、暮霞、墨迹。可保存 8 个本地组合，替换已有组合前会再次确认。**撤销套用**恢复上次套用前的样式。
 - **配色与材质**有 8 组配色。主色、辅助色可用系统取色器或六位十六进制色值调整。文字和图标会根据明暗背景调整亮度。左右拖动示例圆环查看透底效果，双击让它回到右侧，真实便签不会移动。
-- **布局**可选双栏总览、额度优先或任务专注。可调整导航栏、会话间距、圆角和总览会话上限（3–12 个）。前两种布局还可隐藏趋势、账号用量和键盘状态。
+- **布局**可选双栏总览、额度优先或任务专注。可调整导航栏、会话间距和圆角。开启**总览会话随窗口高度展开**可浏览最近 30 个会话，关闭后可自设上限（3–12 个）。升级会保留之前设过的上限。前两种布局还可隐藏趋势、账号用量和键盘状态。
 - **便签与侧边栏**分为便签、侧边栏、材质与圆环、位置与显示器。独立设置的环色或指示灯颜色优先。便签环心可显示 Credit、百分比或重置次数，侧边栏双环显示每周和 5 小时额度。
 
 组合保留显示器、位置、置顶、数据来源、键盘和提醒配置。深浅模式与低电量策略单独设置。
@@ -235,8 +293,11 @@ macOS 26 及更新系统使用原生玻璃，旧系统使用系统模糊材质�
 **⌘F** 可从总览进入任务搜索。按 **Esc** 清除搜索词，保留状态筛选。
 双击会话、按 **⌘O** 或点总览任务右侧箭头可在 Codex 打开。异步提问的会话可同时出现在“运行中”和“需要关注”。
 
-**⌘⇧M**进入便签，用图钉切换普通窗口之上的置顶；不保证覆盖系统安全弹窗或所有全屏空间。
-便签与工作台互斥显示，保留页面状态；设置窗口独立。关闭窗口不停止监控，退出才会停止。
+#### 多屏与全屏
+
+在要使用的屏幕上点击菜单栏波形，选**在此屏打开便签**或**在此屏开启侧边栏**。侧边栏已在别处时，选**将侧边栏移至此屏**，已有入口和详情会一起移过来。这个选择在当前运行期间生效，保留固定显示器及跟随主屏的偏好。要长期更换位置，可以在设置中选择显示器或把侧边入口拖到目标屏幕边缘。
+
+按 **⌘⇧M** 打开便签。图钉可让便签显示在普通窗口之上。把迷你圆环的单击动作设为「紧凑浮层」或「标准浮层」，点圆环，再点浮层的放大按钮即可查看完整工作台。关闭工作台，包括从系统全屏关闭时，原圆环和已开启的侧边栏仍可使用。主动关闭便签或拖回边缘停靠后，工作台不会再次唤起它。关闭窗口后监控继续，退出应用才会停止。
 
 在便签顶部的大小菜单或**设置 → 便签与侧边栏**中，选择**迷你**（96 × 96）、
 **横条**（326 × 72）、**紧凑**（220 × 180）或**标准**（344 × 400），尺寸为内容区的逻辑点。
@@ -280,6 +341,20 @@ Codex 还显示当前账号、近期会话和 Token 用量。单击用量条或�
 刷新由 macOS 控制，需要及时数据时打开应用。登录启动可通过系统登录项添加应用。
 
 ### 设备与灯效
+
+#### LIGHTSPEED 直连
+
+1. 插好 G913 的 LIGHTSPEED 接收器，把键盘切到 LIGHTSPEED 模式。退出 G HUB 和其他灯控程序，无需卸载。
+2. 按 **⌘4** 进入**设备**，选择 **LIGHTSPEED 直连**。若键盘休眠，轻按 Shift，再点**查找设备**。首次使用时选择识别出的完整布局 G913。
+3. 关闭**键盘联动**时，可以点**试灯 2 秒**。F1–F10 应显示薄荷绿，数字小键盘应显示紫色。结束后自动归还灯控，不会开启常驻联动。设备应答可以确认命令和控制权，颜色仍需目视核实。
+4. 需要持续显示任务和额度时，打开**键盘联动**，在**联动规则**或**灯效工作室**调整。没有开启底光、背景预设或自定其他区域颜色时，直连期间普通按键默认熄灭。
+
+直连仅临时控制 RGB，硬件亮度、空闲降亮和休眠由键盘管理。不会改写板载配置或宏键。
+两种连接方式分别记住设备和灯效，每次切换都关闭联动。若未确认归还，请先关闭联动、退出其他灯控软件，把原键盘关机再开机，唤醒后重新查找。不要手动删除恢复记录。
+
+当前仅匹配已验证的全尺寸 G913、C547 接收器和固件组合。蓝牙、直接插 USB 线、G915、TKL 以及鼠标均不在直连范围内。
+
+#### G HUB 连接
 
 1. 运行 G HUB，连接 LIGHTSPEED 或 USB 的完整布局 G913，关闭板载模式。
 2. 在**设备**中明确选择兼容布局。一次只控制一台设备，断线不自动切换。

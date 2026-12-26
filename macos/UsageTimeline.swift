@@ -285,7 +285,10 @@ private struct UsagePlot: View {
     @State private var dragStart: Date?
     @State private var dragEnd: Date?
     @Environment(\.pulseStyle) private var theme
-    private func amount(_ value: Double) -> String { PulseUsageFormat.compact(value) }
+    @Environment(\.quotaPrecision) private var precision
+    private func amount(_ value: Double) -> String {
+        metric == .quota ? precision.number(value) : PulseUsageFormat.compact(value)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
@@ -312,8 +315,22 @@ private struct UsagePlot: View {
             }
             .chartXScale(domain:visibleWindow.start...max(visibleWindow.end,visibleWindow.start.addingTimeInterval(1)))
             .chartYScale(domain:yDomain)
-            .chartYAxis {AxisMarks(position:.leading)}
-            .chartXAxis {AxisMarks(values:.automatic(desiredCount:5))}
+            .chartYAxis {
+                AxisMarks(position: .leading) { tick in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(anchor: .trailing) {
+                        if let value = tick.as(Double.self) { Text(amount(value)) }
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(anchor: .top)
+                }
+            }
             .chartOverlay {proxy in
                 GeometryReader {geometry in
                     Rectangle().fill(.clear).contentShape(Rectangle())

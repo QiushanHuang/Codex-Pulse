@@ -10,9 +10,10 @@ struct QuotaResetCard:View {
     private var snapshot:PulseSnapshot {model.snapshot}
     private var stale:Bool { !model.running || snapshot.stale }
     @Environment(\.pulseStyle) private var theme
+    @Environment(\.quotaPrecision) private var precision
     private var quotaSummary:String {
         guard !stale,!snapshot.mainWindows.isEmpty else{return "等待最新额度"}
-        return snapshot.mainWindows.map{"\($0.label)剩余 \(String(format:"%.0f%%",$0.remaining))"}.joined(separator:" · ")
+        return snapshot.mainWindows.map{"\($0.label)剩余 \(precision.percent($0.remaining))"}.joined(separator:" · ")
     }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {

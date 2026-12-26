@@ -26,6 +26,7 @@ struct SidebarUsageRail: View {
     var open: () -> Void = {}
     var hover: (SidebarQuotaSource, Bool) -> Void = { _, _ in }
     @Environment(\.ringOuterColor) private var outer
+    @Environment(\.quotaPrecision) private var precision
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -88,7 +89,7 @@ struct SidebarUsageRail: View {
             }
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel(row.accessibilityName).accessibilityValue(row.summary(showReset: false))
+            .accessibilityLabel(row.accessibilityName).accessibilityValue(row.summary(showReset: false, precision: precision))
             .accessibilityHint("单击打开用量总览")
     }
 }
@@ -134,6 +135,7 @@ private struct SidebarUsageMeters: View {
     let tint: Color
     let showReset: Bool
     var showConsumption = false
+    @Environment(\.quotaPrecision) private var precision
 
     var body: some View {
         if windows.isEmpty {
@@ -149,14 +151,15 @@ private struct SidebarUsageMeters: View {
     }
 
     private func meter(_ window: SidebarUsageWindow) -> some View {
-        let hasBalance = window.value.remaining != nil
-        let summary = hasBalance ? "剩余百分之\(window.value.number)" : "额度待更新"
+        let number = precision.number(window.value.remaining)
+        let summary = window.value.remaining == nil ? "额度待更新" : "剩余百分之\(number)"
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(window.label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(window.label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 3)
-                Text(window.value.number)
+                Text(number)
                     .font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
             }
             GeometryReader { geometry in
                 Capsule().fill(tint.opacity(0.16))
@@ -189,6 +192,7 @@ private struct SidebarUsageMeters: View {
 private struct SidebarWindowTrends:View {
     let windows:[SidebarUsageWindow]
     let tint:Color
+    @Environment(\.quotaPrecision) private var precision
 
     var body:some View {
         let ordered=windows.sorted(by:SidebarUsageWindow.shortFirst)
@@ -208,11 +212,11 @@ private struct SidebarWindowTrends:View {
             HStack(spacing:12) {
                 ZStack {
                     SidebarQuotaStroke(fraction:window.value.fraction,tint:tint,diameter:64)
-                    Text(window.value.number).font(.system(size:21,weight:.semibold,design:.rounded))
-                        .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
-                        .padding(12)
+                    SidebarDialNumber(number: precision.number(window.value.remaining), diameter: 64)
+                        .foregroundStyle(window.value.remaining == nil ? Color.secondary : tint)
                 }.frame(width:64,height:64)
-                    .accessibilityLabel(window.value.summary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(window.label).accessibilityValue(window.value.summary(precision))
                 VStack(alignment:.leading,spacing:5) {
                     Text(window.label).font(.system(size:14,weight:.semibold))
                     if let rate=window.burnRate,rate.isFinite {

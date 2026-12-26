@@ -19,6 +19,11 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(core.normalize({'rateLimits': None}), [])
         self.assertEqual(core.normalize(usage(None)), [])
 
+    def test_fractional_quota_remains_available_for_display(self):
+        w = core.normalize(usage(25.735))[0]
+        self.assertEqual(w['used'], 25.735)
+        self.assertAlmostEqual(w['remaining'], 74.265)
+
     def test_reset_requires_service_evidence(self):
         self.assertEqual(len(core.normalize(usage(90, 1000))), 1)
         old = core.normalize(usage(90, 1000))[0]

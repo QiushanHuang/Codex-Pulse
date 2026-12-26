@@ -157,15 +157,66 @@ struct SidebarContent:Equatable {
     }
 }
 
+/// Display only. Quota measurements, warnings and arc lengths keep their original values.
+enum QuotaPrecision: String, CaseIterable, Identifiable {
+    case automatic, whole, one, two
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .automatic: return "自动"
+        case .whole: return "整数"
+        case .one: return "1 位"
+        case .two: return "2 位"
+        }
+    }
+    private var digits: ClosedRange<Int> {
+        switch self {
+        case .automatic: return 0...2
+        case .whole: return 0...0
+        case .one: return 1...1
+        case .two: return 2...2
+        }
+    }
+    func number(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return min(100, max(0, value)).formatted(.number.grouping(.never)
+            .precision(.fractionLength(digits)).locale(Locale(identifier: "en_US_POSIX")))
+    }
+    func percent(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return number(value) + "%"
+    }
+}
+
+enum QuotaSurface: String, CaseIterable, Identifiable {
+    case workbench = "workbenchPrecision"
+    case sidebar = "sidebarPrecision"
+    case sticky = "stickyPrecision"
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .workbench: return "总览与详情"
+        case .sidebar: return "侧边栏"
+        case .sticky: return "便签与圆环"
+        }
+    }
+    func read(_ values: [String: Any]) -> QuotaPrecision {
+        QuotaPrecision(rawValue: values[rawValue] as? String ?? "") ?? .automatic
+    }
+}
+
 struct DesktopQuotaValue {
     let remaining:Double?
     init(remaining:Double?,fresh:Bool) {
         if fresh,let remaining,remaining.isFinite {self.remaining=max(0,min(100,remaining))}
         else {self.remaining=nil}
     }
-    var number:String {remaining.map{String(format:"%.0f",$0)} ?? "—"}
+    var number: String { QuotaPrecision.automatic.number(remaining) }
     var fraction:Double {(remaining ?? 0)/100}
-    var summary:String {remaining.map{String(format:"剩余 %.0f%%",$0)} ?? "额度待更新"}
+    var summary: String { summary(.automatic) }
+    func summary(_ precision: QuotaPrecision) -> String {
+        remaining.map { "剩余 " + precision.percent($0) } ?? "额度待更新"
+    }
 }
 
 struct DesktopDisplay:Identifiable,Equatable {
@@ -345,6 +396,16 @@ struct SidebarResizeSession {
 
 struct DesktopPreferences:Equatable {
     var style = PulseStyle()
+    var workbenchPrecision: QuotaPrecision = .automatic
+    var sidebarPrecision: QuotaPrecision = .automatic
+    var stickyPrecision: QuotaPrecision = .automatic
+    func precision(for surface: QuotaSurface) -> QuotaPrecision {
+        switch surface {
+        case .workbench: return workbenchPrecision
+        case .sidebar: return sidebarPrecision
+        case .sticky: return stickyPrecision
+        }
+    }
     var glassTransparency=GlassPreset.clearTransparency
     var glassPreset:GlassPreset = .crystal
     var glassMaterial:GlassMaterial = .clear
@@ -383,6 +444,9 @@ struct DesktopPreferences:Equatable {
     var sidebarContent=SidebarContent()
     init(_ values:[String:Any]=[:]) {
         style = PulseStyle(values)
+        workbenchPrecision = QuotaSurface.workbench.read(values)
+        sidebarPrecision = QuotaSurface.sidebar.read(values)
+        stickyPrecision = QuotaSurface.sticky.read(values)
         let hasCustom=values["glassTransparency"] != nil || values["outerRingColor"] != nil || values["innerRingColor"] != nil
         glassPreset=GlassPreset(rawValue:values["glassPreset"] as? String ?? "") ?? (hasCustom ? .custom:.crystal)
         let presetDefaults=glassPreset.configuration

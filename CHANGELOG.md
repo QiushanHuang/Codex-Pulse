@@ -1,17 +1,19 @@
 # Changelog
 
-## Unreleased · 待发布
+## 2.3.0 — 2026-12-26
 
-### 2026-12-26 · Workbench and desktop customization / 工作台与桌面外观
+[更新说明](docs/releases/v2.3.0.md) · [English notes](docs/releases/v2.3.0.md#english) · [验证范围](docs/releases/release-validation.md)
 
-[更新说明](docs/releases/unreleased.md) · [English notes](docs/releases/unreleased.md#english) · [验证记录](docs/appearance-and-performance.md)
-
-- Choose three overview layouts, eight adaptive palettes, four starting combinations and up to eight saved looks. Add a horizontal sticky strip and optional menu-bar text.
-- Open pending tasks directly, combine search with status filters and compare account and local usage. Optional Antigravity quota reporting starts only after opt-in.
-- Keep the sticky window when docking fails, distinguish stale values from zero, and recover an absent window at startup. Avoid repeated snapshot writes and pause hidden history queries.
-- 新增三种总览、八组配色、四套起始组合、可保存的自定外观、横条便签与菜单栏文字。
-- 需要回答或授权的会话优先显示。搜索与状态筛选联动，账号用量与本机任务增量分别展示。可按需启用 Antigravity 额度。
-- 修复停靠保存失败后便签消失、过期额度仍像实时值、部分冷启动没有窗口等问题。合并重复写入，隐藏历史页面后暂停查询。
+- **多屏与全屏**　菜单栏根据点击位置打开便签和侧边栏。已有侧边栏可移到目标屏幕，保留长期显示偏好。从圆环进入工作台后，关闭普通或全屏工作台都会保留原圆环及已开启的侧边栏。主动关闭和停靠仍然有效。
+- **工作台**　支持三种布局、状态筛选、排序和逐屏浏览。列表随窗口高度显示完整行，保留自设上限。等待授权和回答的任务优先，账号用量缺失时显示状态。
+- **额度与桌面**　工作台、侧边栏、便签与圆环可分别选择自动、整数、一位或两位小数。新增横条便签、菜单栏文字、八组配色和可保存的外观组合。提醒移到设置的「提醒与通知」，可选开启 Antigravity 额度。
+- **键盘**　匹配的全尺寸 G913 支持免 G HUB 的 LIGHTSPEED 临时灯控、两秒试灯和归还检查。切换方式会关闭联动并保留各自的设备选择和灯效。
+- **分发**　打包校验主程序和小组件的版本与构建号，排除个人安装附带的额外助手。README 新增四幕循环动画与静态图。
+- **Displays and full screen**　Open a sticky or move the sidebar using the waveform menu on the target display. The workbench preserves the original card and sidebar on close, including in full screen. Deliberately closed or docked cards stay hidden.
+- **Workbench and quota**　Filter, sort and page through complete session rows. Compare local usage and choose decimal places independently for three surfaces. Missing account data gets an explicit status.
+- **Desktop**　Three layouts, eight palettes, saved looks, a horizontal strip and optional menu text. Alerts move to Settings. Antigravity quota is opt-in. The app coalesces file events and pauses hidden history queries.
+- **Keyboard**　A matching full-size G913 supports temporary LIGHTSPEED RGB control with G HUB closed. A two-second test checks release. Changing providers turns off linking and keeps separate device choices.
+- **Distribution**　Verify both bundle identities and build numbers. Exclude local-only helpers from public packages. Add an animated README tour with a static alternative.
 
 ## 2.2.1 — 2026-10-28
 

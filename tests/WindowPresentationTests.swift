@@ -12,6 +12,21 @@ import SwiftUI
  }
  @MainActor static func main() {
   _=NSApplication.shared
+  let displays = [
+    PulseMenuDisplay(id:"base", frame:CGRect(x:0,y:0,width:1440,height:900),visible:CGRect(x:0,y:0,width:1440,height:875)),
+    PulseMenuDisplay(id:"left", frame:CGRect(x:-1080,y:-140,width:1080,height:1920),visible:CGRect(x:-1080,y:-140,width:1080,height:1890)),
+    PulseMenuDisplay(id:"upper", frame:CGRect(x:0,y:900,width:2560,height:1440),visible:CGRect(x:0,y:900,width:2560,height:1416))
+  ]
+  for target in displays {
+    let point = NSPoint(x:target.frame.midX,y:target.frame.maxY-2)
+    precondition(!target.visible.contains(point) && PulseMenuDisplay.at(point, in:displays) == target,
+                 "the menu bar belongs to the full display frame")
+    for size in [NSSize(width:64,height:64),NSSize(width:344,height:400)] {
+        let origin=target.origin(center:point,size:size)
+        precondition(target.visible.contains(NSRect(origin:origin,size:size)))
+    }
+  }
+  precondition(PulseMenuDisplay.at(NSPoint(x:-1350,y:4000),in:displays) == nil)
   let main=NSWindow(),sticky=NSWindow(),settings=NSWindow()
   var shown:[NSWindow]=[],hidden:[NSWindow]=[],opened:[String]=[]
   let coordinator=PulseWindowCoordinator(show:{shown.append($0)},hide:{hidden.append($0)})
@@ -22,7 +37,7 @@ import SwiftUI
   drainMainQueue()
   precondition(shown.last === sticky && coordinator.selected == .sticky)
   coordinator.present(.dashboard){opened.append($0)}
-  precondition(hidden.last === sticky && shown.last === main)
+  precondition(!hidden.contains { $0 === sticky } && shown.last === main, "opening the workbench must keep the sticky card")
   coordinator.present(.sticky){opened.append($0)}
   coordinator.present(.sticky){opened.append($0)}
   precondition(opened==["sticky"],"reuse known windows")
@@ -36,7 +51,7 @@ import SwiftUI
   coordinator.becameKey(.sticky,window:sticky)
   precondition(sticky.firstResponder === focus,"normal focus return preserves keyboard focus")
   coordinator.becameKey(.dashboard,window:main)
-  precondition(hidden.last === sticky && coordinator.selected == .dashboard)
+  precondition(!hidden.contains { $0 === sticky } && coordinator.selected == .dashboard)
   let mainFocus=FocusView();main.contentView=mainFocus;main.makeFirstResponder(mainFocus)
   coordinator.present(.dashboard){_ in}
   drainMainQueue()
@@ -76,7 +91,51 @@ import SwiftUI
   precondition(coordinator.presentExisting(.sticky))
   coordinator.hideStickyForDocking(sticky)
   precondition(hidden.last === sticky && coordinator.selected==nil,"docking hides only sticky and clears its automatic presentation")
-  print("PASS: exclusive mode switch, target creation/reuse, settings isolation, initial focus clearing and later keyboard focus")
+  checkCompanionLifecycle()
+  print("PASS: display geometry, sticky continuity, real close, target reuse, settings isolation and focus")
+ }
+ @MainActor static func checkCompanionLifecycle() {
+  let coordinator=PulseWindowCoordinator()
+  func host(_ mode: PulseWindowMode) -> NSWindow {
+    let win=NSWindow(contentRect:CGRect(x:120,y:140,width:320,height:220),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    win.isReleasedWhenClosed=false
+    win.animationBehavior = .none
+    let control=WindowModeRegistration.RegistrationView()
+    control.mode=mode
+    control.coordinator=coordinator
+    win.contentView=control
+    drainMainQueue()
+    return win
+  }
+  let card=host(.sticky)
+  card.level = .floating
+  coordinator.present(.sticky){_ in preconditionFailure("registered sticky should be reusable")}
+  let oldFrame=card.frame
+  precondition(card.collectionBehavior.contains([.fullScreenAuxiliary,.moveToActiveSpace,.canJoinAllApplications]))
+  for _ in 0..<2 {
+    let main=host(.dashboard)
+    coordinator.present(.dashboard){_ in preconditionFailure()}
+    drainMainQueue()
+    precondition(card.isVisible && main.isVisible && card.level == .floating && card.frame == oldFrame)
+    main.orderOut(nil)
+    precondition(coordinator.selected == .dashboard, "hide is not a close")
+    coordinator.present(.dashboard){_ in preconditionFailure()}
+    main.performClose(nil)
+    drainMainQueue()
+    precondition(card.isVisible && card.frame == oldFrame && coordinator.selected == .sticky && !coordinator.hasWindow(.dashboard))
+  }
+  let main=host(.dashboard)
+  coordinator.present(.dashboard){_ in preconditionFailure()}
+  coordinator.hideStickyForDocking(card)
+  main.performClose(nil)
+  drainMainQueue()
+  precondition(!card.isVisible && coordinator.selected == nil, "explicit docking wins over returning to the ring")
+  let other=host(.dashboard)
+  coordinator.present(.dashboard){_ in preconditionFailure()}
+  other.performClose(nil)
+  drainMainQueue()
+  precondition(!card.isVisible && coordinator.selected == nil, "closing a standalone workbench must not revive hidden cards")
+  card.close()
  }
  final class KeyWindow:NSWindow {override var isKeyWindow:Bool {true}}
  final class FocusView:NSView {override var acceptsFirstResponder:Bool {true}}

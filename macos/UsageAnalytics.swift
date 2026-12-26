@@ -252,12 +252,12 @@ struct AccountUsageHistory: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { mark in
                 AxisGridLine()
-                AxisValueLabel() { if let n = mark.as(Double.self) { Text(PulseUsageFormat.compact(n)) } }
+                AxisValueLabel(anchor: .trailing) { if let n = mark.as(Double.self) { Text(PulseUsageFormat.compact(n)) } }
             }
         }
         .chartXAxis {
             AxisMarks(values: rows.map(\.id)) { mark in
-                AxisValueLabel() { if let key = mark.as(String.self) { Text(String(key.suffix(5))) } }
+                AxisValueLabel(anchor: .top) { if let key = mark.as(String.self) { Text(String(key.suffix(5))) } }
             }
         }
         .chartXSelection(value: $selectedID)

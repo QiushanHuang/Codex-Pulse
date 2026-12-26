@@ -91,6 +91,26 @@ import SwiftUI
         _=NSApplication.shared
         if CommandLine.arguments.contains("--replay") {try WorkbenchReplay.run();return}
         if CommandLine.arguments.contains("--benchmark") {try PerformanceChecks.run();return}
+        if CommandLine.arguments.contains("--display-check") {
+            do { try WorkbenchChecks.checkMenuDisplays() }
+            catch {
+                FileHandle.standardError.write(Data("FAIL: \(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--overview-preview") {
+            do { try WorkbenchChecks.renderOverview(to: URL(fileURLWithPath: CommandLine.arguments[1])) }
+            catch {
+                FileHandle.standardError.write(Data("FAIL: \(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--direct-preview") {
+            try WorkbenchChecks.renderDirect(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+            return
+        }
         try WorkbenchChecks.checkModel()
         try WorkbenchChecks.checkObserver()
         WorkbenchChecks.checkLighting()

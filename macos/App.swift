@@ -137,10 +137,14 @@ final class PulseModel: ObservableObject {
     @Published var appearance:PulseAppearance = .system
     @Published var stickyPinned=false
     @Published var desktopPreferences=DesktopPreferences()
+    @Published private(set) var keyboardProvider: KeyboardProvider = .ghub
+    private var keyboardSelection: KeyboardSelection { KeyboardSelection(provider: keyboardProvider, key: selectedDeviceKey) }
+    private var inventoryAfter: Double = 0
     private var storedInventory = DeviceInventory.empty
     var deviceInventory: DeviceInventory {
         get { storedInventory }
         set {
+            guard newValue.matches(provider: keyboardProvider.rawValue, since: inventoryAfter) else { return }
             var comparable = storedInventory
             comparable.at = newValue.at
             if comparable != newValue || storedInventory.isStale() != newValue.isStale() { objectWillChange.send() }
@@ -152,6 +156,9 @@ final class PulseModel: ObservableObject {
     }
     @Published private(set) var deviceScanAt: Double?
     @Published private(set) var deviceScanNotice: String?
+    @Published private(set) var directSampleBusy = false
+    @Published private(set) var directSampleResult: KeyboardSampleOutcome?
+    private var sampleProcess: Process?
     private var scanTimeout: Task<Void, Never>?
     @Published var selectedDeviceKey:String?
     let windows=PulseWindowCoordinator()
@@ -181,10 +188,34 @@ final class PulseModel: ObservableObject {
     var isPreview: Bool { !monitoringAllowed }
     private var monitoringRequested=false
 
-    var selectedDevice:KeyboardDevice? {deviceInventory.devices.first{$0.key==selectedDeviceKey}}
-    var deviceReady:Bool { running && deviceInventory.status == "ready" && !deviceInventory.isStale() && selectedDevice?.selectable==true && selectedDevice?.isVerified==true }
-    var lightingActive:Bool {lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && snapshot.keyboard.status=="connected" && Date().timeIntervalSince1970-snapshot.generatedAt<30}
-    var inputRequested:Bool {running && lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && preferences.ambientEnabled && preferences.ambientInputEnabled && AmbientCatalog.shared.presets.first{$0.id==preferences.ambientPreset}?.category == "reactive"}
+    var isDirectKeyboard: Bool { keyboardProvider == .hidpp }
+    var changingProvider: Bool { deviceScanAt != nil && deviceInventory.at == 0 && inventoryAfter > 0 }
+    var selectedDevice: KeyboardDevice? { deviceInventory.devices.first { $0.key == selectedDeviceKey } }
+    func canSelectDevice(_ device: KeyboardDevice) -> Bool {
+        running && !directSampleBusy && deviceInventory.canSelect(device, provider: keyboardProvider.rawValue)
+    }
+    var deviceReady: Bool {
+        guard let selectedDevice else { return false }
+        return canSelectDevice(selectedDevice)
+    }
+    var keyboardStatusCurrent: Bool {
+        snapshot.keyboard.connectionProvider == keyboardProvider.rawValue &&
+            snapshot.generatedAt >= inventoryAfter && !snapshot.taskSampleStale
+    }
+    var keyboardStatusMessage: String {
+        if directSampleBusy { return "正在试灯，结束后自动归还控制权…" }
+        if !running { return "监控已暂停" }
+        if changingProvider { return "正在切换连接方式…" }
+        if keyboardStatusCurrent && snapshot.keyboard.status == "error" { return snapshot.keyboard.message }
+        if deviceInventory.status != "ready" && deviceInventory.at > 0 { return deviceInventory.message }
+        if !lighting && deviceInventory.activeKey != nil { return "正在归还灯光控制权…" }
+        if !lighting { return "灯光联动已关闭" }
+        if !deviceReady { return "等待设备连接" }
+        if keyboardStatusCurrent && snapshot.keyboard.status == "stale" { return snapshot.keyboard.message }
+        return lightingActive ? snapshot.keyboard.message : "已开启联动，等待键盘确认"
+    }
+    var lightingActive:Bool {lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && snapshot.keyboard.status=="connected" && keyboardStatusCurrent}
+    var inputRequested:Bool {running && lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && (!isDirectKeyboard || lightingActive) && preferences.ambientEnabled && preferences.ambientInputEnabled && AmbientCatalog.shared.presets.first{$0.id==preferences.ambientPreset}?.category == "reactive"}
 
     init(startMonitoring:Bool=true,configurationDirectory:URL=PulsePaths.data) {
         configuration=PulseConfigurationStore(directory:configurationDirectory)
@@ -214,7 +245,23 @@ final class PulseModel: ObservableObject {
         refresh()
     }
     private func applyConfig(_ config: [String:Any]) {
-        let enabled = config["lighting"] as? Bool ?? false
+        let selection = try? KeyboardSelection.read(config)
+        let provider = selection?.provider ?? keyboardProvider
+        if provider != keyboardProvider || selectedDeviceKey != selection?.key {
+            settingsSave?.invalidate()
+            settingsSave = nil
+            previewScene = nil
+            if provider != keyboardProvider {
+                keyboardProvider = provider
+                finishScan(nil)
+                storedInventory = .empty
+                let request = config["deviceScanRequest"] as? Double ?? 0
+                inventoryAfter = request <= Date().timeIntervalSince1970 ? request : 0
+            }
+            selectedDeviceKey = selection?.key
+            if monitoringAllowed { AmbientInput.shared.configure(false) }
+        }
+        let enabled = selection != nil && config["lighting"] as? Bool == true
         if lighting != enabled { lighting = enabled }
         if settingsSave == nil {
             let next = LightPreferences(config["lightSettings"] as? [String:Any] ?? [:])
@@ -229,8 +276,6 @@ final class PulseModel: ObservableObject {
         }
         let quota = QuotaNotificationPreferences(config["quotaNotificationSettings"] as? [String:Any] ?? [:])
         if quotaNotificationPreferences != quota { quotaNotificationPreferences = quota }
-        let device = config["selectedDeviceKey"] as? String
-        if selectedDeviceKey != device { selectedDeviceKey = device }
         let settings = config["windowSettings"] as? [String:Any] ?? [:]
         let pinned = settings["stickyPinned"] as? Bool ?? false
         if pinned != stickyPinned { stickyPinned = pinned }
@@ -292,12 +337,12 @@ final class PulseModel: ObservableObject {
     }
 
     private func accept(_ sample: PulseSampleReader.Sample) {
+        readConfigIfChanged()
         if let next = sample.inventory, deviceInventory != next { deviceInventory = next }
         snapshot = sample.snapshot
         let active = monitoringRequested && (child?.isRunning ?? false)
         if running != active { running = active }
         readResetReceipt()
-        readConfigIfChanged()
         reminders?.consume(snapshot, running: running)
         statusBar?.update()
         if monitoringAllowed { AmbientInput.shared.configure(inputRequested) }
@@ -310,8 +355,8 @@ final class PulseModel: ObservableObject {
         if monitoringAllowed && Date().timeIntervalSince(lastReload)>300 {WidgetCenter.shared.reloadAllTimelines();lastReload=Date()}
     }
 
-    func openTasks(_ filter: TaskStatusFilter = .all, selecting task: String? = nil, search: Bool = false) {
-        taskRequest = TaskNavigationRequest(filter: filter, selectedID: task, search: search)
+    func openTasks(_ filter: TaskStatusFilter = .all, selecting task: String? = nil, search: Bool = false, compare: Bool = false) {
+        taskRequest = TaskNavigationRequest(filter: filter, selectedID: task, search: search, compare: compare)
         route = .tasks
     }
 
@@ -375,8 +420,12 @@ final class PulseModel: ObservableObject {
     }
     func presentWindow(_ id:String,using open:(String)->Void) {
         stickyExpansion?.dismiss()
+        let revealHere = id == PulseWindowMode.sticky.rawValue && windows.hasMenuPlacement
+        if revealHere && NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if let mode=PulseWindowMode(rawValue:id) {windows.present(mode,open:open)} else {open(id)}
-        NSApp.activate(ignoringOtherApps:true)
+        // Activating a different workbench can switch Spaces before SwiftUI
+        // attaches the requested sticky window. Let the menu reveal it in place.
+        if !revealHere { NSApp.activate(ignoringOtherApps:true) }
     }
     func setStickyPinned(_ pinned: Bool) { saveDesktopSettings(["stickyPinned": pinned]) }
 
@@ -439,26 +488,95 @@ final class PulseModel: ObservableObject {
     func setAppearance(_ next:PulseAppearance) {
         if updateConfig({$0["appearance"]=next.rawValue}) {applyConfig(lastConfig)}
     }
-    func selectDevice(_ device:KeyboardDevice) {
-        guard running, deviceInventory.status == "ready", !deviceInventory.isStale(),device.selectable,device.isVerified,!device.key.isEmpty, deviceInventory.devices.contains(device) else {error="该设备当前不可用于联动，请刷新设备列表。";return}
-        guard flushSettings() else{return}
+    func setKeyboardProvider(_ next: KeyboardProvider) {
+        guard next != keyboardProvider, !changingProvider, !directSampleBusy else { return }
+        let now = Date().timeIntervalSince1970
         do {
-            lastConfig=try configuration.selectDevice(device.key,defaults:LightPreferences().dictionary)
+            lastConfig = try configuration.switchProvider(next, expected: keyboardSelection,
+                pending: settingsSave == nil ? nil : preferences.dictionary, at: now)
+            applyConfig(lastConfig)
+            configurationNotice = nil
+            directSampleResult = nil
+            error = nil
+            if running && !isPreview { beginScan(at: now) }
+        } catch { configurationNotice = error.localizedDescription }
+    }
+
+    func selectDevice(_ device:KeyboardDevice) {
+        guard canSelectDevice(device) else {error="该设备当前不可用于联动，请刷新设备列表。";return}
+        do {
+            lastConfig=try configuration.selectDevice(device.key,defaults:LightPreferences().dictionary,
+                expected: keyboardSelection, pending: settingsSave == nil ? nil : preferences.dictionary)
+            directSampleResult = nil
             applyConfig(lastConfig);configurationNotice=nil;previewScene=nil;error=nil
-            if monitoringAllowed {AmbientInput.shared.configure(false)}
         } catch {configurationNotice=error.localizedDescription}
     }
+    var canSampleDirect: Bool {
+        guard isDirectKeyboard, deviceScanAt == nil, let device = selectedDevice, canSelectDevice(device),
+              directSampleResult == nil || directSampleResult == .released else { return false }
+        return deviceInventory.canSample(device, selected: selectedDeviceKey, lighting: lighting, preview: isPreview)
+    }
+
+    func sampleDirect() {
+        guard canSampleDirect, let key = selectedDeviceKey else { return }
+        do {
+            let config = try configuration.read()
+            guard try KeyboardSelection.read(config) == keyboardSelection,
+                  config["lighting"] as? Bool == false else {
+                directSampleResult = .refused
+                return
+            }
+            let entries = try FileManager.default.contentsOfDirectory(atPath: PulsePaths.data.path)
+            guard Set(entries).isDisjoint(with: ["keyboard-backup.json", "keyboard.lock", "hidpp-session.json"]) else {
+                directSampleResult = .pending
+                return
+            }
+        } catch {
+            directSampleResult = .pending
+            return
+        }
+        let process = Process(), output = Pipe()
+        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/PulseHID")
+        process.arguments = ["sample", key]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] ended in
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            let result = KeyboardSampleOutcome(status: ended.terminationStatus, output: String(decoding: data, as: UTF8.self))
+            Task { @MainActor in
+                guard let self, self.sampleProcess === ended else { return }
+                self.sampleProcess = nil
+                self.directSampleBusy = false
+                self.directSampleResult = result
+            }
+        }
+        directSampleResult = nil
+        sampleProcess = process
+        directSampleBusy = true
+        do { try process.run() }
+        catch {
+            sampleProcess = nil
+            directSampleBusy = false
+            directSampleResult = .unavailable
+        }
+    }
     func rescanDevices() {
-        guard running, deviceScanAt == nil else { return }
+        guard running, deviceScanAt == nil, !directSampleBusy else { return }
         guard !isPreview else { deviceScanNotice = "示例模式不会连接真实键盘。"; return }
         let now = Date().timeIntervalSince1970
         guard updateConfig({ $0["deviceScanRequest"] = now }) else { return }
+        directSampleResult = nil
+        beginScan(at: now)
+    }
+    private func beginScan(at now: Double) {
+        scanTimeout?.cancel()
         deviceScanAt = now
         deviceScanNotice = nil
         scanTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
             guard let self, self.deviceScanAt == now else { return }
-            self.finishScan("设备列表未更新。请检查 G HUB 后重试。")
+            self.finishScan(self.isDirectKeyboard ? "设备列表未更新。请检查接收器，唤醒键盘后重试。" : "设备列表未更新。请检查 G HUB 后重试。")
         }
     }
 
@@ -508,12 +626,20 @@ final class PulseModel: ObservableObject {
         catch {hookConnectionBusy=false;hookChild=nil;hookNotice="无法启动提醒连接。"}
     }
     func saveLighting(_ enabled:Bool) {
-        guard !enabled || (deviceReady && selectedDeviceKey != nil) else {route = .devices;error="请先选择已连接且支持的键盘。";return}
-        guard flushSettings() else{return}
-        if updateConfig({$0["lighting"]=enabled;$0.removeValue(forKey:"preview")}) {
-            lighting=enabled;previewScene=nil
+        guard !enabled || !directSampleBusy else { return }
+        guard !enabled || (deviceReady && selectedDeviceKey != nil && !changingProvider) else {route = .devices;error="请先选择已连接且支持的键盘。";return}
+        if enabled && settingsSave != nil && !flushSettings() { return }
+        do {
+            lastConfig = try configuration.updateKeyboard(expected: keyboardSelection) { config, _ in
+                config["lighting"] = enabled
+                config.removeValue(forKey: "preview")
+            }
+            applyConfig(lastConfig)
+            configurationNotice = nil
+            previewScene = nil
+            directSampleResult = nil
             if monitoringAllowed {AmbientInput.shared.configure(inputRequested)}
-        }
+        } catch { configurationNotice = error.localizedDescription }
     }
     func setMenuBarStyle(_ style: MenuBarIconStyle) { saveMenuBar("style", value: style.rawValue) }
     func setMenuBarText(_ text: MenuBarText) { saveMenuBar("text", value: text.rawValue) }
@@ -543,12 +669,17 @@ final class PulseModel: ObservableObject {
         guard preferences != next else { return }
         preferences = next
         settingsSave?.invalidate()
-        settingsSave=Timer.scheduledTimer(withTimeInterval:0.25,repeats:false){[weak self] _ in Task{@MainActor in self?.flushSettings()}}
+        settingsSave=Timer.scheduledTimer(withTimeInterval:0.25,repeats:false){[weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, timer === self.settingsSave else { return }
+                self.flushSettings()
+            }
+        }
     }
     @discardableResult func flushSettings()->Bool {
         settingsSave?.invalidate();settingsSave=nil
         do {
-            lastConfig=try configuration.saveLightSettings(preferences.dictionary);configurationNotice=nil
+            lastConfig=try configuration.saveLightSettings(preferences.dictionary, expected: keyboardSelection);configurationNotice=nil
             if monitoringAllowed {AmbientInput.shared.configure(inputRequested)}
             return true
         } catch {
@@ -566,10 +697,24 @@ final class PulseModel: ObservableObject {
         switch count {case 1:setPreference(\.mode1,style.rawValue);case 2:setPreference(\.mode2,style.rawValue);case 3:setPreference(\.mode3,style.rawValue);default:setPreference(\.mode4,style.rawValue)}
     }
     func preview(_ scene:String,taskCount:Int=1) {
-        guard running && lightingActive,flushSettings() else{return}
-        if updateConfig({$0["preview"]=["scene":scene,"startedAt":Date().timeIntervalSince1970,"taskCount":taskCount,"duration":scene=="running" ? preferences.cycleSeconds+2:scene=="brightness-test" ? 5:8]}) {previewScene=scene}
+        guard running && lightingActive, settingsSave == nil || flushSettings() else{return}
+        do {
+            lastConfig = try configuration.updateKeyboard(expected: keyboardSelection) { config, _ in
+                guard config["lighting"] as? Bool == true else { throw PulseConfigurationStore.Failure.keyboardChanged }
+                config["preview"] = ["scene":scene,"startedAt":Date().timeIntervalSince1970,"taskCount":taskCount,
+                                     "duration":scene=="running" ? preferences.cycleSeconds+2:scene=="brightness-test" ? 5:8]
+            }
+            configurationNotice = nil
+            previewScene = scene
+        } catch { configurationNotice = error.localizedDescription }
     }
-    func stopPreview(){if updateConfig({$0.removeValue(forKey:"preview")}) {previewScene=nil}}
+    func stopPreview() {
+        do {
+            lastConfig = try configuration.updateKeyboard(expected: keyboardSelection) { config, _ in config.removeValue(forKey: "preview") }
+            previewScene = nil
+            configurationNotice = nil
+        } catch { configurationNotice = error.localizedDescription }
+    }
     func start() {
         guard monitoringAllowed,child?.isRunning != true else { return }
         let info = Bundle.main.infoDictionary ?? [:]
@@ -606,6 +751,7 @@ final class PulseModel: ObservableObject {
         catch { self.error = "后台启动失败：\(error.localizedDescription)" }
     }
     func stop() {
+        if sampleProcess?.isRunning == true { sampleProcess?.terminate() }
         flushDesktopSettings()
         monitoringRequested = false
         running = false
@@ -726,12 +872,13 @@ final class PulseStatusBar: NSObject {
         item.button?.setAccessibilityLabel("Codex Pulse · " + summary)
     }
 
-    func makeMenu() -> NSMenu {
+    func makeMenu(on display: PulseMenuDisplay? = nil) -> NSMenu {
         let menu = NSMenu()
         guard let model else { return menu }
         func add(_ title: String, _ action: Selector, _ symbol: String, to target: NSMenu? = nil) {
             let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
             entry.target = self
+            entry.representedObject = display?.id
             entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             (target ?? menu).addItem(entry)
         }
@@ -746,8 +893,13 @@ final class PulseStatusBar: NSObject {
         add(current ? "任务  ·  \(model.snapshot.activeCount) 运行中" : "查看任务", #selector(showTasks), "list.bullet.rectangle")
         menu.addItem(.separator())
         add("打开 Codex Pulse", #selector(showDashboard), "macwindow")
-        add("打开便签模式", #selector(showSticky), "rectangle.on.rectangle")
-        add(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏" : "开启屏幕侧边栏", #selector(toggleSidebar), "sidebar.right")
+        add(display == nil ? "打开便签模式" : "在此屏打开便签", #selector(showSticky(_:)), "rectangle.on.rectangle")
+        if let display, let sidebar = model.sidebar, !sidebar.isPresented(on: display.id) {
+            add(model.desktopPreferences.sidebarEnabled ? "将侧边栏移至此屏" : "在此屏开启侧边栏",
+                #selector(showSidebar(_:)), "sidebar.right")
+        } else {
+            add(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏" : "开启屏幕侧边栏", #selector(toggleSidebar), "sidebar.right")
+        }
         add(model.lighting ? "关闭键盘状态灯" : "开启键盘状态灯", #selector(toggleLighting), "keyboard")
         menu.addItem(.separator())
         add("外观与布局…", #selector(showAppearance), "paintpalette")
@@ -765,8 +917,11 @@ final class PulseStatusBar: NSObject {
         return menu
     }
     @objc private func showMenu() {
+        let screens = PulseMenuDisplay.connected
+        let source = PulseMenuDisplay.at(NSEvent.mouseLocation, in: screens)
+            ?? item.button?.window?.screen.flatMap { PulseMenuDisplay.current(PulseMenuDisplay.displayID($0)) }
         update()
-        item.menu = makeMenu()
+        item.menu = makeMenu(on: source)
         item.button?.performClick(nil)
         item.menu = nil
     }
@@ -775,7 +930,19 @@ final class PulseStatusBar: NSObject {
     @objc private func showAttention() { model?.openTasks(.attention); showDashboard() }
     @objc private func showAppearance() { model?.settingsCategory = .appearance; showSettings() }
     @objc private func hideApplication(){NSApp.hide(nil)}
-    @objc private func showSticky(){openWindow?("sticky")}
+    @objc private func showSticky(_ sender: NSMenuItem) {
+        guard let model, let openWindow else {return}
+        if let screen = PulseMenuDisplay.current(sender.representedObject as? String) {
+            let prefs = model.desktopPreferences
+            let point = DesktopPlacement.point(x: prefs.stickyPositionX, y: prefs.stickyPositionY, in: screen.visible)
+            model.windows.placeFromMenu(on: screen, preferredCenter: point, size: prefs.stickyContentSize)
+        }
+        openWindow("sticky")
+    }
+    @objc private func showSidebar(_ sender: NSMenuItem) {
+        guard let display = PulseMenuDisplay.current(sender.representedObject as? String) else { return }
+        model?.sidebar?.revealFromMenu(on: display.id)
+    }
     @objc private func toggleSidebar(){model?.toggleSidebar()}
     @objc private func showDashboard() { openWindow?("dashboard") }
     @objc private func showSettings() { openWindow?("settings") }
@@ -970,7 +1137,7 @@ struct PulseSettings: View {
             GroupBox("服务状态") {
                 VStack(alignment:.leading,spacing:12) {
                     LabeledContent("后台监控",value:model.running ? "运行中":"已暂停")
-                    LabeledContent("键盘连接",value:model.snapshot.keyboard.message)
+                    LabeledContent("键盘连接",value:model.keyboardStatusMessage)
                     if let error=model.error {Text(error).foregroundStyle(.orange)}
                     if let error=model.snapshot.taskError {Text(error).foregroundStyle(.orange)}
                     if let error=model.snapshot.quotaError {Text(error).foregroundStyle(.orange)}
@@ -1002,9 +1169,10 @@ struct LightingPanel: View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 Toggle("启用键盘联动",isOn:Binding(get:{model.lighting},set:{model.saveLighting($0)})).toggleStyle(.switch)
+                    .disabled(!model.lighting && !model.deviceReady)
                 Spacer()
             }
-            Text(model.snapshot.keyboard.message).font(.caption).foregroundStyle(.secondary)
+            Text(model.keyboardStatusMessage).font(.caption).foregroundStyle(.secondary)
             AnimatedKeyboardDiagram(expectedDeviceKey:model.selectedDeviceKey,enabled:model.lightingActive)
             VStack(alignment:.leading,spacing:10) {
                 Text("按任务数量选择风格").font(.headline)
@@ -1099,17 +1267,22 @@ struct LightSettingsSheet: View {
                         Text("预设启用时，自定义颜色暂不生效。").font(.caption).foregroundStyle(.secondary)
                     }
                     Divider()
-                    Text("空闲降亮与休眠").font(.headline)
-                    Stepper(value:binding(\.idleAfterSeconds),in:30...1800,step:30) {
-                        HStack { Text("空闲多久后降亮");Spacer();Text("\(model.preferences.idleAfterSeconds,specifier:"%.0f") 秒").monospacedDigit() }
-                    }.accessibilityLabel("空闲降亮延时")
-                    brightness("降亮后的亮度",\.idleBrightness)
-                    Stepper(value:binding(\.sleepAfterSeconds),in:60...7200,step:30) {
-                        HStack { Text("空闲多久后休眠");Spacer();Text("\(model.preferences.sleepAfterSeconds/60,specifier:"%.1f") 分钟").monospacedDigit() }
-                    }.accessibilityLabel("空闲休眠延时")
-                    Button("显示 5 秒满亮白光（自检）") { model.preview("brightness-test") }
-                        .disabled(!model.running || !model.lightingActive)
-                        .help("自检会唤醒灯光，5 秒后恢复原颜色与动画。")
+                    if model.isDirectKeyboard {
+                        Label("直连沿用键盘自身的省电设置。休眠后按一下 Shift 唤醒键盘。", systemImage: "moon")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("空闲降亮与休眠").font(.headline)
+                        Stepper(value:binding(\.idleAfterSeconds),in:30...1800,step:30) {
+                            HStack { Text("空闲多久后降亮");Spacer();Text("\(model.preferences.idleAfterSeconds,specifier:"%.0f") 秒").monospacedDigit() }
+                        }.accessibilityLabel("空闲降亮延时")
+                        brightness("降亮后的亮度",\.idleBrightness)
+                        Stepper(value:binding(\.sleepAfterSeconds),in:60...7200,step:30) {
+                            HStack { Text("空闲多久后休眠");Spacer();Text("\(model.preferences.sleepAfterSeconds/60,specifier:"%.1f") 分钟").monospacedDigit() }
+                        }.accessibilityLabel("空闲休眠延时")
+                        Button("显示 5 秒满亮白光（自检）") { model.preview("brightness-test") }
+                            .disabled(!model.running || !model.lightingActive)
+                            .help("自检会唤醒灯光，5 秒后恢复原颜色与动画。")
+                    }
                 }.padding(.trailing,4)
             }
             HStack { Button("恢复全部灯光默认设置…"){confirmReset=true};Spacer();Text(model.deviceReady && model.lighting ? "自动保存 · 等待设备应用":"自动保存 · 设备连接后应用").font(.caption).foregroundStyle(.secondary) }
@@ -1117,7 +1290,7 @@ struct LightSettingsSheet: View {
             .confirmationDialog("恢复全部灯光默认设置？",isPresented:$confirmReset) {
                 Button("恢复默认设置",role:.destructive){model.resetLightPreferences()}
                 Button("取消",role:.cancel){}
-            } message: {Text("任务风格、亮度、省电和非功能区预设将恢复默认值；灯光总开关保持不变。")}
+            } message: {Text(model.isDirectKeyboard ? "当前直连的灯效偏好将恢复默认值。保留联动开关、键盘板载设置和 G HUB 配置。" : "任务风格、亮度、省电和非功能区预设将恢复默认值；灯光总开关保持不变。")}
             .onAppear { hexInput=model.preferences.otherColor }
             .onChange(of:model.preferences.otherColor) { _,value in hexInput=value }
     }

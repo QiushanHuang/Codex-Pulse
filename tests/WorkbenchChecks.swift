@@ -4,6 +4,133 @@ import SwiftUI
 
 /// Render the actual workbench with synthetic sessions. No monitor, device or account is required.
 @MainActor enum WorkbenchChecks {
+    /// Exercise real NSMenuItem actions on all attached displays. Only fixture windows
+    /// and a temporary configuration are involved, with no global input events.
+    static func checkMenuDisplays() throws {
+        let fullScreen = CommandLine.arguments.contains("--native-fullscreen")
+        if fullScreen {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.finishLaunching()
+        }
+        let model = DesktopFixture.model()
+        let displays = PulseMenuDisplay.connected
+        func require(_ condition: Bool, _ message: String) throws {
+            guard condition else { throw NSError(domain: "DisplayCheck", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message]) }
+        }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        guard let status = model.statusBar, let sidebar = model.sidebar, let primary = displays.first else {
+            throw NSError(domain: "DisplayFixture", code: 1)
+        }
+        model.saveDesktopSettings(["sidebarEnabled":false,"sidebarScreenID":primary.id,"sidebarFollowPrimary":true,
+            "stickyPinned":true,"stickySize":"mini","miniDiameter":64.0,"miniClickAction":"standard",
+            "stickyPositionX":0.74,"stickyPositionY":0.38])
+        sidebar.start()
+        let card = NSWindow(contentRect: NSRect(x:100,y:110,width:344,height:400), styleMask:[.titled,.closable],
+                            backing:.buffered,defer:false)
+        card.isReleasedWhenClosed = false
+        card.animationBehavior = .none
+        var main: NSWindow?
+        defer {
+            model.stickyExpansion?.dismiss()
+            model.saveDesktopSettings(["sidebarEnabled":false])
+            settle()
+            status.openWindow = nil
+            main?.orderOut(nil)
+            card.close()
+        }
+        func open(_ id: String) {
+            model.presentWindow(id) { requested in
+                if requested == "sticky" {
+                    card.contentView = NSHostingView(rootView: StickyDashboard(model:model))
+                    card.orderFront(nil)
+                } else if requested == "dashboard" {
+                    let window = NSWindow(contentRect:NSRect(x:50,y:55,width:1024,height:700),
+                        styleMask:[.titled,.resizable,.closable,.miniaturizable], backing:.buffered,defer:false)
+                    window.collectionBehavior = [.fullScreenPrimary]
+                    main = window
+                    window.animationBehavior = .none
+                    window.isReleasedWhenClosed = false
+                    window.contentView = NSHostingView(rootView: PulseDashboardWindow(model:model))
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+        func click(_ menu: NSMenu, _ title: String) throws {
+            let item = menu.items.first { $0.title == title }
+            guard let item, let action = item.action else {try require(false,"Missing \(title) in \(menu.items.map(\.title))");return}
+            status.openWindow = open
+            try require(NSApp.sendAction(action,to:item.target,from:item),"Menu action failed: \(title)")
+            settle()
+        }
+        func ring(in view:NSView) -> MiniRingInteractionView? {
+            if let input=view as? MiniRingInteractionView {return input}
+            for child in view.subviews {if let input=ring(in:child) {return input}}
+            return nil
+        }
+        settle()
+        let targets = fullScreen ? [primary] : Array(displays.reversed())
+        for (index, target) in targets.enumerated() {
+            let menuPoint = NSPoint(x: target.frame.midX, y: target.frame.maxY - 2)
+            let menu = status.makeMenu(on: PulseMenuDisplay.at(menuPoint, in: displays))
+            try click(menu, "在此屏打开便签")
+            try require(card.isVisible && target.visible.contains(card.frame) && card.frame.width == 64,
+                        "Wrong mini ring location: \(card.frame) expected in \(target.visible)")
+            let frame = card.frame
+            try click(menu, "在此屏打开便签")
+            try require(card.frame == frame && card.level == .floating,"Repeated reveal must preserve placement and pin")
+            try click(menu, index == 0 ? "在此屏开启侧边栏" : "将侧边栏移至此屏")
+            guard let handle=sidebar.handlePanel, let detail=sidebar.detailPanel else {throw NSError(domain:"MissingPanel",code:1)}
+            try require(sidebar.isPresented(on: target.id) && detail.isVisible && target.visible.contains(handle.frame)
+                        && target.visible.contains(detail.frame), "Wrong sidebar location: \(handle.frame), \(detail.frame) vs \(target.visible)")
+            try require(model.desktopPreferences.sidebarFollowPrimary && model.desktopPreferences.sidebarScreenID == primary.id,
+                        "A menu action must not overwrite the saved display rule")
+            sidebar.dismiss()
+            guard let input=ring(in:card.contentView!) else {throw NSError(domain:"MissingRing",code:2)}
+            _ = input.accessibilityPerformPress()
+            settle()
+            try require(model.stickyExpansion?.panel?.isVisible == true, "The mini ring must open temporary details")
+            status.openWindow = open
+            status.openWindow?("dashboard")
+            settle()
+            guard let main else {throw NSError(domain:"MissingDashboard",code:3)}
+            try require(main.isVisible && card.isVisible && handle.isVisible && model.stickyExpansion?.panel == nil,
+                        "Inspecting a session must preserve both desktop entries")
+            var remainedVisible = true
+            if fullScreen {
+                var entered = false
+                let observer = NotificationCenter.default.addObserver(forName:NSWindow.didEnterFullScreenNotification,
+                    object:main, queue:.main) { _ in MainActor.assumeIsolated { entered = true } }
+                defer { NotificationCenter.default.removeObserver(observer) }
+                main.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps:true)
+                settle()
+                main.toggleFullScreen(nil)
+                let deadline = Date().addingTimeInterval(6)
+                while !entered && Date() < deadline {settle()}
+                try require(entered && main.styleMask.contains(.fullScreen),"macOS did not enter native full screen")
+                settle()
+                remainedVisible = card.isOnActiveSpace && card.isVisible && handle.isOnActiveSpace && handle.isVisible
+                print("Native full screen entered. Ring and sidebar on active Space: \(remainedVisible)")
+            }
+            main.performClose(nil)
+            settle()
+            if fullScreen {
+                let deadline = Date().addingTimeInterval(5)
+                while (main.isVisible || !card.isOnActiveSpace) && Date() < deadline {settle()}
+                settle()
+                try require(remainedVisible && card.isOnActiveSpace && handle.isOnActiveSpace,
+                            "An entry left the active Space during or after full-screen inspection")
+            }
+            try require(!main.isVisible && card.isVisible && card.frame == frame && handle.isVisible
+                        && model.windows.selected == .sticky, "Closing workbench lost an entry point on \(target.visible)")
+            print("PASS: menu, ring, sidebar, workbench and native close on \(target.frame)")
+        }
+        try click(status.makeMenu(on: primary),"关闭屏幕侧边栏")
+        try require(!model.desktopPreferences.sidebarEnabled && sidebar.handlePanel == nil && card.isVisible,
+                    "Closing the local sidebar must not close its neighboring sticky")
+    }
+
     static func sample() -> PulseSnapshot {
         var snapshot = DesktopFixture.providerSnapshot
         let now = snapshot.generatedAt
@@ -220,7 +347,224 @@ import SwiftUI
         print("PASS: local drag on glass lens, layout selection, task and quota routing, task search focus")
     }
 
+    static func tallSample() -> PulseSnapshot {
+        var value = sample()
+        value.usage = nil
+        value.usageError = nil
+        value.usageAt = nil
+        value.windows = [QuotaWindow(id:"weekly",bucket:"codex",name:"Codex",label:"每周",used:22,remaining:78,
+            reset:value.generatedAt + 500000,burnRate:3.6,hoursLeft:21.7,
+            history:(0...60).map { n in QuotaPoint(at:value.generatedAt-Double(60-n)*60,remaining:91-floor(Double(n)*13/60)) })]
+        let titles = ["检查多窗口交互与快捷操作", "整理周报中的阶段进度", "校验附件预览的显示比例和窗口在多屏幕上的默认位置",
+                      "汇总本地运行记录", "更新使用说明和截图", "对比长任务的累计用量", "调整深色模式图标对比度", "复核设置迁移与恢复"]
+        value.tasks = (0..<30).map { n in
+            let status = n == 29 ? "unknown" : (n < 11 ? "active" : "completed")
+            let tokens = n == 2 ? 8_935_330_000 : (n+4) * 4_143_901
+            let title = titles[n % titles.count] + (n >= 8 ? " · 第 \(n / 8 + 1) 批" : "")
+            return PulseTask(id:String(format:"12345678-1234-1234-1234-%012d", n+1), title:title, status:status,
+                             at:value.generatedAt - (n == 29 ? 5_000_000 : Double(n*61)), tokensUsed:tokens)
+        }
+        return value
+    }
+
+    static func renderOverview(to output: URL) throws {
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let model = DesktopFixture.model()
+        for (layout, width, height, scheme) in [(OverviewLayout.balanced,1024.0,968.0,ColorScheme.dark),
+            (.balanced,1024,740,.dark),
+            (.balanced,1024,640,.light),(.quotaFirst,1024,640,.dark),(.focus,1280,880,.light),
+            (.balanced,1280,820,.dark),(.quotaFirst,1024,968,.light)] {
+            model.setAppearance(scheme == .dark ? .dark : .light)
+            model.saveDesktopSettings(["overviewLayout":layout.rawValue])
+            model.snapshot = height == 968 || layout == .focus ? tallSample() : sample()
+            try DesktopSurfaceChecks.render(Dashboard(model:model).frame(width:width,height:height),
+                scheme:scheme,to:output.appendingPathComponent("\(layout.rawValue)-\(Int(height)).png"))
+        }
+        print("PASS: overview at short, default and tall sizes across three layouts")
+        try checkOverviewInteractions()
+        try checkPrecision(to: output)
+    }
+
+    private static func checkPrecision(to output: URL) throws {
+        let model = DesktopFixture.model()
+        model.setAppearance(.dark)
+        guard let sidebar = model.sidebar else { throw NSError(domain: "SidebarFixture", code: 1) }
+        func option(_ menu: NSMenu, _ id: String) throws -> NSMenuItem {
+            let items = menu.items.compactMap(\.submenu).flatMap(\.items)
+            guard let item = items.first(where: { $0.identifier?.rawValue == id }) else {
+                throw NSError(domain: "Missing precision action " + id, code: 2)
+            }
+            return item
+        }
+        let sticky = StickyDashboard(model: model)
+        for item in [try option(sidebar.makeContextMenu(), "sidebar.precision.two"),
+                     try option(sticky.miniMenu(), "sticky.precision.one")] {
+            guard let action = item.action, NSApp.sendAction(action, to: item.target, from: item) else {
+                throw NSError(domain: "PrecisionMenu", code: 3)
+            }
+        }
+        guard try option(sidebar.makeContextMenu(), "sidebar.precision.two").state == .on,
+              try option(sticky.miniMenu(), "sticky.precision.one").state == .on,
+              model.desktopPreferences.workbenchPrecision == .automatic else {
+            throw NSError(domain: "Independent precision menus", code: 4)
+        }
+        model.precisionBinding(for: .workbench).wrappedValue = .whole
+        let preferences = model.desktopPreferences
+        guard preferences.stickyPrecision == .one, preferences.sidebarPrecision == .two,
+              preferences.workbenchPrecision == .whole else { throw NSError(domain: "Independent precision settings", code: 5) }
+        try DesktopSurfaceChecks.render(QuotaPrecisionPanel(model: model, close: {}).background(Color(nsColor: .windowBackgroundColor)),
+            scheme: .dark, to: output.appendingPathComponent("precision.png"))
+        model.precisionBinding(for: .workbench).wrappedValue = .two
+        model.precisionBinding(for: .sticky).wrappedValue = .two
+        var value = tallSample()
+        let now = value.generatedAt
+        let points = (0...60).map { n in QuotaPoint(at: now - Double(60-n)*60, remaining: 86.26 - Double(n)*0.2) }
+        value.windows = [
+            QuotaWindow(id:"weekly",bucket:"codex",name:"Codex",label:"每周",used:25.74,remaining:74.26,
+                        reset:now+86400,burnRate:12,hoursLeft:6.2,history:points),
+            QuotaWindow(id:"short",bucket:"codex",name:"Codex",label:"5 小时",used:0,remaining:100,
+                        reset:now+7200,burnRate:0,hoursLeft:nil,history:[])
+        ]
+        model.snapshot = value
+        let rows = SidebarQuotaReadout.quick(snapshot: value, running: true, antigravity: false)
+        guard rows.first?.summary(showReset: false, precision: .two).contains("百分之74.26") == true,
+              rows.first?.centerNumber(precision: .one) == "74.3",
+              SidebarQuotaReadout.quick(snapshot: value, running: false, antigravity: false).first?.centerNumber(precision: .two) == "—"
+        else { throw NSError(domain: "Sidebar precision and freshness", code: 6) }
+        try DesktopSurfaceChecks.render(SidebarDetailContent(snapshot: value, running: true, style: .solid,
+            content: model.desktopPreferences.sidebarContent).frame(width: 376, height: 570)
+            .desktopAppearance(model.desktopPreferences, quota: .sidebar), scheme: .dark,
+            to: output.appendingPathComponent("sidebar-precision.png"))
+        model.openQuota(.windows)
+        try DesktopSurfaceChecks.render(Dashboard(model: model).frame(width: 1024, height: 840),
+            scheme: .dark, to: output.appendingPathComponent("quota-precision.png"))
+        let probes = [100.0, 74.26, 0.04, nil] as [Double?]
+        let dials = VStack(spacing: 18) {
+            ForEach(probes.indices, id: \.self) { index in
+                let remaining = probes[index]
+                let row = SidebarQuotaReadout(id: "codex", name: "Codex",
+                    weekly: remaining.map { AntigravityQuotaWindow(id: "weekly", remaining: $0, reset: nil) }, fiveHour: nil)
+                HStack(spacing: 22) {
+                    SidebarQuotaDial(row: row, outer: .mint, inner: .purple, diameter: 44, showsStaticDots: true)
+                    SidebarQuotaDial(row: row, outer: .mint, inner: .purple, diameter: 64, showsStaticDots: true)
+                    MiniRingInteraction(summary: "示例", remaining: remaining, center: .percentage, makeMenu: { NSMenu() })
+                        .frame(width: 48, height: 48)
+                    MiniRingInteraction(summary: "示例", remaining: remaining, center: .percentage, makeMenu: { NSMenu() })
+                        .frame(width: 96, height: 96)
+                    SummaryDial(remaining: remaining ?? 0, fresh: true, tint: .mint)
+                        .frame(width: 76, height: 76).opacity(remaining == nil ? 0 : 1)
+                }
+            }
+            StickyCardContent(snapshot: value, size: .strip)
+        }.padding(24).background(Color(nsColor: .windowBackgroundColor))
+            .desktopAppearance(model.desktopPreferences, quota: .sticky)
+        try DesktopSurfaceChecks.render(dials, scheme: .dark, to: output.appendingPathComponent("precision-rings.png"))
+        print("PASS: native precision menus for sidebar and sticky, independent workbench selection and fractional renders")
+    }
+
+    private final class OverviewState: ObservableObject {
+        @Published var selection = OverviewSelection()
+    }
+
+    private struct OverviewHost: View {
+        let model: PulseModel
+        @ObservedObject var state: OverviewState
+        var body: some View {
+            WorkbenchOverview(model: model, selection: $state.selection)
+                .desktopAppearance(model.desktopPreferences)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+        }
+    }
+
+    /// All clicks stay inside this isolated fixture, including after resizing the host.
+    private static func checkOverviewInteractions() throws {
+        let model = DesktopFixture.model()
+        model.snapshot = tallSample()
+        let state = OverviewState()
+        let size = NSSize(width: 812, height: 968)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: OverviewHost(model: model, state: state))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.24)) }
+        func click(_ x: CGFloat, _ y: CGFloat) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: host.bounds.height - y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                window.sendEvent(event)
+            }
+            settle()
+        }
+        func check(_ condition: Bool, _ message: String) throws {
+            guard condition else {
+                throw NSError(domain: "OverviewInteraction", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "\(message) at \(host.bounds.size) with \(state.selection), selected \(model.taskRequest?.selectedID ?? "none")"])
+            }
+        }
+        settle()
+        let tasks = model.snapshot.tasks
+        click(466, 928)
+        try check(state.selection.firstVisibleID == tasks[12].id, "Expected second page")
+        click(105, 275)
+        try check(model.taskRequest?.selectedID == tasks[12].id, "Expected the visible session to open")
+        click(466, 928)
+        try check(state.selection.firstVisibleID == tasks[18].id, "Expected full final page")
+        click(432, 928)
+        try check(state.selection.firstVisibleID == tasks[6].id, "Expected to page back")
+        click(239, 157)
+        try check(state.selection.filter == .active, "Expected inline filtering")
+        click(239, 157)
+        try check(state.selection.filter == .all, "Expected toggling filter off")
+        window.setContentSize(NSSize(width: size.width, height: 640))
+        settle()
+        click(466, 607)
+        try check(state.selection.firstVisibleID != nil && state.selection.firstVisibleID != tasks[0].id,
+                  "Expected next page after resize")
+        state.selection.order = .tokens
+        settle()
+        window.setContentSize(size)
+        settle()
+        click(105, 275)
+        try check(model.taskRequest?.selectedID == tasks[2].id, "Sort must scroll to the new first row")
+        click(615, 640)
+        try check(model.taskRequest?.compare == true && model.taskRequest?.selectedID == tasks[2].id,
+                  "Expected Token comparison for the largest session")
+        print("PASS: native overview paging, detail, filtering, resizing, sort reset and comparison")
+    }
+
+    static func renderDirect(to output: URL) throws {
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let model = DesktopFixture.model()
+        model.route = .devices
+        model.setKeyboardProvider(.hidpp)
+        let key = "hidpp:" + String(repeating: "1", count: 32)
+        let keyboard = KeyboardDevice(id: key, key: key, name: "Logitech G913", model: "g913", provider: "hidpp",
+            connection: "LIGHTSPEED", state: "ACTIVE", support: "verified",
+            reason: "已核对 G913 全尺寸键位。只临时控制灯光，保留板载模式、宏键及硬件省电设置。",
+            selectable: true, layoutId: "g913-full",
+            capabilities: ["per-key-rgb","quota-keys","numpad","logo","g-keys","ambient","reactive","temporary-hid"])
+        model.deviceInventory = DeviceInventory(at: DesktopFixture.now, status: "ready", message: "已找到 G913",
+             devices: [keyboard], selectedKey: nil, activeKey: nil, provider: "hidpp")
+        model.selectDevice(keyboard)
+        model.deviceInventory.selectedKey = key
+        precondition(model.deviceReady && model.selectedDeviceKey == key && !model.lighting && !model.canSampleDirect,
+                     "previews must not launch the hardware helper")
+        for (name, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+            model.setAppearance(scheme == .light ? .light : .dark)
+            try DesktopSurfaceChecks.render(Dashboard(model: model).frame(width: 1024, height: 700), scheme: scheme,
+                to: output.appendingPathComponent("direct-" + name + ".png"))
+        }
+        model.setKeyboardProvider(.ghub)
+        precondition(!model.lighting && !model.deviceReady && model.selectedDeviceKey == nil)
+        print("PASS: direct keyboard device and preview isolation")
+    }
+
     static func render(to output: URL) throws {
+        try renderDirect(to: output)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let model = DesktopFixture.model()
         model.snapshot = sample()

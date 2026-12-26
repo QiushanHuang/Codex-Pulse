@@ -102,6 +102,7 @@ struct WorkbenchTaskPage: View {
         .onChange(of: model.taskRequest, initial: true) { _, request in
             guard let request else { return }
             browser.open(request.filter, selecting: request.selectedID)
+            if request.compare { browser.comparing = true; browser.order = .tokensDescending }
             browser.reconcile(with: browser.results(in: model.snapshot.tasks))
             model.taskRequest = nil
             if request.search { searching = true }

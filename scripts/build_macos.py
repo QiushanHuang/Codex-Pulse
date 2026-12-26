@@ -99,8 +99,9 @@ def main():
         helper.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(args.antigravity_cli, helper)
         cli_configuration['PulseAntigravityCLI'] = '../Helpers/agy'
-    common = {'CFBundleDevelopmentRegion':'en', 'CFBundleVersion':'18', 'CFBundleShortVersionString':'2.2.1',
-              'LSMinimumSystemVersion':'14.0'}
+    versions = plistlib.loads((ROOT / 'macos/WidgetInfo.plist').read_bytes())
+    common = {'CFBundleDevelopmentRegion':'en', 'CFBundleVersion':versions['CFBundleVersion'],
+              'CFBundleShortVersionString':versions['CFBundleShortVersionString'], 'LSMinimumSystemVersion':'14.0'}
     plist(app / 'Contents/Info.plist', {**common, 'CFBundleIdentifier':'local.qiushan.CodexPulse',
           'CFBundleName':'Codex Pulse', 'CFBundleDisplayName':'Codex Pulse', 'CFBundleExecutable':'CodexPulse',
           'CFBundlePackageType':'APPL', 'NSHighResolutionCapable':True,
@@ -121,9 +122,19 @@ def main():
                             'CODE_SIGN_IDENTITY='+args.identity],stdout=log,stderr=subprocess.STDOUT,check=True)
         shutil.copytree(ROOT/'build/xcode/CodexPulseWidget.appex',extension,dirs_exist_ok=True)
     # Reused extensions must use the same fixed signer as their updated host.
+    widget_info = plistlib.loads((extension / 'Contents/Info.plist').read_bytes())
+    if any(widget_info.get(key) != common[key] for key in ('CFBundleVersion', 'CFBundleShortVersionString')):
+        raise SystemExit('The widget must match the app version and build. Rebuild without --reuse-widget.')
     run('codesign','--force','--sign',args.identity,'--preserve-metadata=entitlements',extension)
     sdk = args.sdk or subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'], text=True).strip()
     target = subprocess.check_output(['uname','-m'],text=True).strip()+'-apple-macosx14.0'
+    direct_helper = app / 'Contents/Helpers/PulseHID'
+    direct_helper.parent.mkdir(parents=True, exist_ok=True)
+    run('xcrun', 'clang', '-std=c11', '-D_DARWIN_C_SOURCE', '-O2', '-Wall', '-Wextra',
+        '-isysroot', sdk, '-target', target, '-framework', 'IOKit', '-framework', 'CoreFoundation',
+        ROOT/'macos/PulseHID.c', '-o', direct_helper)
+    run('codesign', '--force', '--sign', args.identity, direct_helper)
+    run('codesign', '--verify', '--strict', direct_helper)
     common_flags = ['xcrun','swiftc','-parse-as-library','-O','-sdk',sdk,'-target',target,
                     '-framework','SwiftUI','-framework','WidgetKit',str(ROOT/'macos/Shared.swift')]
     run(*common_flags, '-framework', 'AppKit', '-framework', 'Network', '-framework', 'JavaScriptCore', '-framework', 'Security',

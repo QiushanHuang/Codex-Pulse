@@ -1,6 +1,32 @@
 import AppKit
 import SwiftUI
 
+extension PulseModel {
+    func precisionBinding(for surface: QuotaSurface) -> Binding<QuotaPrecision> {
+        Binding(get: { self.desktopPreferences.precision(for: surface) },
+                set: { self.saveDesktopSettings([surface.rawValue: $0.rawValue]) })
+    }
+}
+
+struct QuotaPrecisionPicker: View {
+    @ObservedObject var model: PulseModel
+    let surface: QuotaSurface
+    var label: String? = nil
+    var body: some View {
+        let heading = label ?? surface.title
+        HStack(spacing: 12) {
+            Text(heading).frame(width: 85, alignment: .leading)
+            Picker(heading, selection: model.precisionBinding(for: surface)) {
+                ForEach(QuotaPrecision.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel(surface.title + "的额度小数位")
+                .frame(maxWidth: .infinity)
+            let example = model.desktopPreferences.precision(for: surface).percent(74.26)
+            Text(example).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                .frame(width: 62, alignment: .trailing).accessibilityLabel("示例 " + example)
+        }.help("以 74.26% 为例。自动模式最多显示两位小数，整数不补零。")
+    }
+}
+
 enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     case sticky = "便签", sidebar = "侧边栏", material = "材质与圆环", position = "位置与显示器"
     var id: Self { self }
@@ -66,6 +92,7 @@ struct DesktopSurfaceSettings:View {
             Button("打开便签"){model.presentWindow("sticky",using:{openWindow(id:$0)})}.buttonStyle(.borderedProminent)
         }
         StickyExample(preferences: preferences)
+        QuotaPrecisionPicker(model: model, surface: .sticky, label: "额度小数位")
         Picker("便签形态",selection:Binding(get:{preferences.stickySize},set:{model.setStickySize($0)})) {
             ForEach(StickySize.allCases) {Text($0.title).tag($0)}
         }.pickerStyle(.segmented)
@@ -96,6 +123,7 @@ struct DesktopSurfaceSettings:View {
                 .font(.headline)
             PulseInfo(title:"屏幕侧边栏",message:"单击打开用量面板。鼠标停在屏幕边缘可展开用量条，移到某项查看对应额度。拖入屏幕会变成迷你圆环，拖回边缘可重新停靠。按 Esc 收起单击面板。快捷键 ⌘⇧B。")
         }
+        QuotaPrecisionPicker(model: model, surface: .sidebar, label: "额度小数位")
         VStack(alignment:.leading,spacing:16) {
             Picker("单击展开",selection:Binding(get:{preferences.sidebarLayout},set:{model.saveDesktopSettings([SidebarLayout.clickPreferenceKey:$0.rawValue])})) {
                 ForEach(SidebarLayout.allCases) {Text($0.title).tag($0)}
@@ -220,6 +248,7 @@ struct DesktopSurfaceSettings:View {
         Picker("环内显示",selection:Binding(get:{preferences.ringCenter},set:{model.saveDesktopSettings(["ringCenter":$0.rawValue])})) {
             ForEach(RingCenterContent.allCases) {Text($0.title).tag($0)}
         }.pickerStyle(.segmented)
+        QuotaPrecisionPicker(model: model, surface: .sticky, label: "额度小数位")
         Toggle("迷你圆环低额度时标红",isOn:Binding(get:{preferences.miniRingLowWarning},
             set:{model.saveDesktopSettings(["miniRingLowWarning":$0,"glassPreset":"custom"])}))
         HStack {
@@ -275,9 +304,9 @@ private struct StickyExample: View {
         sample.windows = [
             QuotaWindow(id: "short", bucket: "codex", name: "Codex", label: "5 小时", used: 24, remaining: 76,
                         reset: now + 7200, burnRate: 3.1, hoursLeft: 24.5, history: []),
-            QuotaWindow(id: "weekly", bucket: "codex", name: "Codex", label: "每周", used: 38, remaining: 62,
+            QuotaWindow(id: "weekly", bucket: "codex", name: "Codex", label: "每周", used: 37.65, remaining: 62.35,
                         reset: now + 86400, burnRate: 2.1, hoursLeft: 29.5,
-                        history: [72.0, 71, 68, 68, 66, 62].enumerated().map {
+                        history: [72.0, 71, 68, 68, 66, 62.35].enumerated().map {
                             QuotaPoint(at: now - Double(5 - $0.offset) * 600, remaining: $0.element)
                         })
         ]
@@ -294,7 +323,7 @@ private struct StickyExample: View {
             LookBackdrop(style: preferences.style)
             StickyCardContent(snapshot: example, size: mode, miniDiameter: preferences.miniDiameter)
                 .frame(width: size.width, height: size.height)
-                .desktopAppearance(preferences)
+                .desktopAppearance(preferences, quota: .sticky)
                 .environment(\.colorScheme, preferences.prefersDarkGlass ? .dark : scheme)
                 .scaleEffect(scale)
                 .frame(width: size.width * scale, height: size.height * scale)
