@@ -25,8 +25,8 @@ struct DesktopQuotaMeter:View {
             Capsule().fill(Color.primary.opacity(0.08))
                 .overlay(alignment:.leading) {Capsule().fill(color).frame(width:geometry.size.width*fraction)}
         }.frame(height:5)
-            .accessibilityElement().accessibilityLabel("剩余额度")
-            .accessibilityValue(stale || remaining?.isFinite != true ? "未知" : precision.percent(remaining))
+            .accessibilityElement().accessibilityLabel(L("剩余额度", "Remaining quota"))
+            .accessibilityValue(stale || remaining?.isFinite != true ? L("未知", "Unknown") : precision.percent(remaining))
     }
 }
 
@@ -62,7 +62,7 @@ struct SidebarHandle: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("打开用量总览")
+        .accessibilityLabel(L("打开用量总览", "Open usage overview"))
         .accessibilityValue(quota.summary(precision))
     }
 }
@@ -175,7 +175,6 @@ struct SidebarDisplayPicker:NSViewRepresentable {
         view.cell?.lineBreakMode = .byTruncatingTail
         view.cell?.wraps=false
         view.target=context.coordinator;view.action=#selector(Coordinator.changed(_:))
-        view.setAccessibilityLabel("侧边栏显示器")
         return view
     }
     func sizeThatFits(_ proposal:ProposedViewSize,nsView:NSPopUpButton,context:Context)->CGSize? {
@@ -184,6 +183,7 @@ struct SidebarDisplayPicker:NSViewRepresentable {
     }
     func updateNSView(_ view:NSPopUpButton,context:Context) {
         let state=context.coordinator;state.select=select;state.tracking=tracking
+        view.setAccessibilityLabel(L("侧边栏显示器", "Sidebar display"))
         guard !state.open else{return}
         let ids=displays.map(\.id)
         if state.ids != ids || state.names != displays.map(\.name) {
@@ -196,7 +196,7 @@ struct SidebarDisplayPicker:NSViewRepresentable {
         }
         view.menu?.delegate=state
         if let index=ids.firstIndex(of:selected) {view.selectItem(at:index)}
-        view.toolTip="选择侧边栏所在显示器 · "+(displays.first{$0.id==selected}?.name ?? "")
+        view.toolTip=L("选择侧边栏所在显示器 · ", "Choose sidebar display · ")+(displays.first{$0.id==selected}?.name ?? "")
     }
     final class Coordinator:NSObject,NSMenuDelegate {
         var select:(String)->Void

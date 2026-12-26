@@ -32,16 +32,17 @@ struct SidebarQuotaReadout: Identifiable {
     }
 
     func summary(showReset: Bool, precision: QuotaPrecision = .automatic) -> String {
-        let values = [("每周", weekly), ("5 小时", fiveHour)].compactMap { label, window -> String? in
+        let values = [(L("每周", "Weekly"), weekly), (L("5 小时", "5 hours"), fiveHour)].compactMap { label, window -> String? in
             guard let window, window.remaining.isFinite else { return nil }
             let number = precision.number(window.remaining)
-            var line = "\(label)剩余百分之\(number)"
-            if showReset, let reset = window.reset, reset > 0 {
-                line += " · " + Date(timeIntervalSince1970: reset).formatted(date: .abbreviated, time: .shortened) + " 重置"
+            var line = L("\(label)剩余百分之\(number)", "\(label) · \(number) percent left")
+            if showReset, let reset = window.reset, reset.isFinite, reset > 0 {
+                let when = Date(timeIntervalSince1970: reset).formatted(.dateTime.locale(PulseL10n.locale).month().day().hour().minute())
+                line += L(" · \(when) 重置", " · Resets \(when)")
             }
             return line
         }
-        return values.isEmpty ? "额度待更新" : values.joined(separator: "\n")
+        return values.isEmpty ? L("额度待更新", "Quota pending") : values.joined(separator: "\n")
     }
 }
 
@@ -64,14 +65,14 @@ struct SidebarQuotaPanel: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                control("打开额度工作台", symbol: "arrow.up.left.and.arrow.down.right", action: openWorkbench)
+                control(L("打开额度工作台", "Open Quota & Usage"), symbol: "arrow.up.left.and.arrow.down.right", action: openWorkbench)
                 if !floatsOnGlass { Spacer(minLength: 0) }
                 if let status {
                     Image(systemName: "exclamationmark.circle")
                         .foregroundStyle(ink.opacity(0.7)).help(status).accessibilityLabel(status)
                 }
-                control("侧边栏与额度来源设置", symbol: "slider.horizontal.3", action: openSettings)
-                control("收起侧边栏（Esc）", symbol: "xmark", action: close)
+                control(L("侧边栏与额度来源设置", "Sidebar and quota sources"), symbol: "slider.horizontal.3", action: openSettings)
+                control(L("收起侧边栏（Esc）", "Close sidebar (Esc)"), symbol: "xmark", action: close)
             }
             .font(.system(size: 11, weight: .medium))
             .padding(.horizontal, floatsOnGlass ? 5 : 0)
@@ -93,10 +94,10 @@ struct SidebarQuotaPanel: View {
             .scrollIndicators(.hidden)
             if layout.showsDials {
                 HStack(spacing: 6) {
-                    Label("每周", systemImage: "circle")
+                    Label(L("每周", "Weekly"), systemImage: "circle")
                         .foregroundStyle(outer)
                     if rows.contains(where: { $0.fiveHour != nil }) {
-                        Label("5 小时", systemImage: "circle.dotted")
+                        Label(L("5 小时", "5 hr"), systemImage: "circle.dotted")
                             .foregroundStyle(inner)
                     }
                 }
@@ -140,8 +141,8 @@ struct SidebarQuotaPanel: View {
         let summary = row.summary(showReset: showReset, precision: precision)
         return VStack(alignment: .leading, spacing: 5) {
             Text(row.name).font(.system(size: 12, weight: .semibold))
-            bar("每周", value: row.weekly?.remaining, tint: outer)
-            if let short = row.fiveHour { bar("5 小时", value: short.remaining, tint: inner) }
+            bar(L("每周", "Weekly"), value: row.weekly?.remaining, tint: outer)
+            if let short = row.fiveHour { bar(L("5 小时", "5 hr"), value: short.remaining, tint: inner) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9).padding(.vertical, 7)
@@ -153,7 +154,7 @@ struct SidebarQuotaPanel: View {
 
     private func bar(_ name: String, value: Double?, tint: Color) -> some View {
         HStack(spacing: 8) {
-            Text(name).frame(width: 32, alignment: .leading).foregroundStyle(ink.opacity(0.7))
+            Text(name).frame(width: PulseL10n.english ? 38 : 32, alignment: .leading).foregroundStyle(ink.opacity(0.7))
             GeometryReader { geometry in
                 let fraction = DesktopQuotaValue(remaining: value, fresh: true).fraction
                 Capsule().fill(tint.opacity(0.16)).overlay(alignment: .leading) {
@@ -183,21 +184,21 @@ struct AntigravityQuotaList: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(group.title).font(.callout.weight(.medium))
                         ForEach(group.windows) { window in
-                            let title = window.id == "weekly" ? "每周" : "5 小时"
+                            let title = window.id == "weekly" ? L("每周", "Weekly") : L("5 小时", "5 hours")
                             let tint = window.id == "weekly" ? outer : inner
                             VStack(alignment: .leading, spacing: 4) {
                                 LabeledContent(title, value: precision.percent(window.remaining))
                                     .font(.caption).monospacedDigit()
                                 WorkbenchMeter(fraction: window.remaining / 100, tint: tint)
                                 if showReset, let reset = window.reset, reset > 0 {
-                                    Text("\(workbenchDate(reset)) 重置").font(.caption).foregroundStyle(.secondary)
+                                    Text(L("\(workbenchDate(reset)) 重置", "Resets \(workbenchDate(reset))")).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
                 }
             } else {
-                Text(running ? sample?.error ?? "等待 Antigravity 额度同步" : "监控已暂停")
+                Text(running ? sample?.error.map(PulseL10n.message) ?? L("等待 Antigravity 额度同步", "Waiting for Antigravity quota") : L("监控已暂停", "Monitoring paused"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)

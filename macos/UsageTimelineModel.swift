@@ -79,17 +79,17 @@ enum UsageTimelineMetric:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {
         switch self {
-        case .creditBalance:return "Credit 余额"
-        case .creditDrop:return "Credit 消耗"
-        case .quota:return "套餐额度"
-        case .tokens:return "Token 用量"
-        case .tokenRate:return "Token 速度"
+        case .creditBalance:return L("Credit 余额", "Credit balance")
+        case .creditDrop:return L("Credit 消耗", "Credits used")
+        case .quota:return L("套餐额度", "Plan quota")
+        case .tokens:return L("Token 用量", "Tokens")
+        case .tokenRate:return L("Token 速度", "Token rate")
         }
     }
     var unit:String {
         switch self {
         case .creditBalance,.creditDrop:return "cr"
-        case .quota:return "% 剩余"
+        case .quota:return L("% 剩余", "% remaining")
         case .tokens:return "tokens"
         case .tokenRate:return "tokens/min"
         }

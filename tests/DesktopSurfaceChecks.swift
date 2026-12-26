@@ -91,6 +91,10 @@ import SwiftUI
         _=NSApplication.shared
         if CommandLine.arguments.contains("--replay") {try WorkbenchReplay.run();return}
         if CommandLine.arguments.contains("--benchmark") {try PerformanceChecks.run();return}
+        if CommandLine.arguments.contains("--language-check") {
+            try LanguageChecks.run(in: URL(fileURLWithPath: CommandLine.arguments[1]))
+            return
+        }
         if CommandLine.arguments.contains("--display-check") {
             do { try WorkbenchChecks.checkMenuDisplays() }
             catch {
@@ -719,7 +723,7 @@ import SwiftUI
         }.clipped()
     }
     @discardableResult @MainActor static func render<V:View>(_ view:V,scheme:ColorScheme,to url:URL,nativeGlassRadius:CGFloat?=nil) throws -> NSBitmapImageRep {
-        let hosted=NSHostingView(rootView:view.environment(\.colorScheme,scheme).environment(\.locale,Locale(identifier:"zh_CN")))
+        let hosted=NSHostingView(rootView:view.environment(\.colorScheme,scheme).environment(\.locale,PulseL10n.locale))
         let window=NSWindow(contentRect:NSRect(origin:.zero,size:hosted.fittingSize),styleMask:.borderless,backing:.buffered,defer:false)
         window.appearance=NSAppearance(named:scheme == .dark ? .darkAqua:.aqua)
         if let radius=nativeGlassRadius {

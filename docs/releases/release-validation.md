@@ -1,3 +1,19 @@
+# v2.4.0 validation · 双语版验证记录
+
+2026-12-26 · 2.4.0 (22) · Apple Silicon · macOS 27.0.1 · Xcode 27.3
+
+- Exercised the native language menu with temporary settings and verified English, Simplified Chinese and system selection, persisted preferences, stable device settings, unchanged titles and the active page.
+- Rendered 48 native previews across both languages, including all six workbench pages, all six settings categories, compact desktop surfaces and light and dark overviews. Checked all 48 lighting presets, palettes, intensity profiles and zones for English display names and bilingual search.
+- Passed 153 Python tests, 104 Node tests and 25 Swift suites. A mock helper could record STOP before the worker released its lock. The test now checks release only after the worker confirms the provider change. Both the lock and the recovery record must be gone.
+- Verified reset notices in a simulated delivery queue. No push or email was sent. Widget language resolution and task labels were checked in code. WidgetKit controls when live widgets update.
+- These checks do not cover all firmware, macOS versions or third-party messages. User-entered content, identifiers, previously delivered alerts and CLI diagnostics can remain in their original language.
+
+使用模拟数据验证了语言菜单、偏好保存、系统语言选择、界面刷新和原始任务标题保留。两种语言共渲染 48 份原生界面预览，覆盖工作台和设置的全部主要页面、桌面小窗和明暗两种总览。检查了 48 个灯效预设的显示与跨语言搜索。提醒使用模拟发送，未发送真实推送或邮件。小组件的实际刷新时间由 macOS 决定。
+
+[Release notes · 更新说明](v2.4.0.md)
+
+---
+
 # v2.3.0 validation · 验证记录
 
 2026-12-26 · 2.3.0 (21) · Apple Silicon · macOS 27.0.1 · Xcode 27.3

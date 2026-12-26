@@ -42,6 +42,27 @@ class RemoteNotificationTests(unittest.TestCase):
             worker.join(timeout=5)
         self.assertFalse(worker.is_alive())
 
+    def test_language_changes_do_not_cancel_or_duplicate_an_existing_alert(self):
+        from codex_pulse.remote_notifications import use_english
+        self.engine.observe(self.sample(), self.settings, 900)
+        self.engine.observe(self.sample(reset=2000,used=0,at=1050),self.settings,1050)
+        self.engine.dispatch(self.settings, 1100, english=use_english({'language':'en'}))
+        self.engine.dispatch(self.settings, 1150, english=use_english({'language':'zh-Hans'}))
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0][1], 'Codex quota reset')
+        self.assertIn('Weekly quota reset on schedule',self.sent[0][2])
+        self.assertIn('100%',self.sent[0][2])
+
+    def test_system_language_and_external_reset_notice(self):
+        from codex_pulse.remote_notifications import english_reset_body, use_english
+        with patch.dict('os.environ', {'PULSE_SYSTEM_LANGUAGE':'en'}):
+            self.assertTrue(use_english({}))
+            self.assertFalse(use_english({'language':'zh-Hans'}))
+        text = english_reset_body('检测到外部手动重置：未到期重置券减少，服务额度已恢复。5 小时剩余 80% · 每周剩余 90%。')
+        self.assertIn('5-hour quota: 80% left', text)
+        self.assertIn('Weekly quota: 90% left', text)
+        self.assertEqual(english_reset_body('说明由用户编写'), '说明由用户编写')
+
     def test_empty_queue_checks_use_no_write_transactions_and_close_reader(self):
         self.engine.observe(self.sample(), self.settings, 900)
         connections, closed, statements = [], [], []

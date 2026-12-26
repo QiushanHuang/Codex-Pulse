@@ -67,6 +67,8 @@
 			<array>
 				<string>000000000000000000000004</string>
 				<string>000000000000000000000005</string>
+				<string>000000000000000000000016</string>
+				<string>000000000000000000000017</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -245,6 +247,8 @@
 			<array>
 				<string>000000000000000000000001</string>
 				<string>000000000000000000000002</string>
+				<string>000000000000000000000014</string>
+				<string>000000000000000000000015</string>
 				<string>00000000000000000000000D</string>
 			</array>
 			<key>isa</key>
@@ -304,6 +308,7 @@
 			<key>knownRegions</key>
 			<array>
 				<string>en</string>
+				<string>zh-Hans</string>
 				<string>Base</string>
 			</array>
 			<key>mainGroup</key>
@@ -318,6 +323,42 @@
 			<array>
 				<string>00000000000000000000000C</string>
 			</array>
+		</dict>
+		<key>000000000000000000000014</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Localization.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000015</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>ServiceMessages.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>000000000000000000000016</key>
+		<dict>
+			<key>fileRef</key>
+			<string>000000000000000000000014</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
+		<key>000000000000000000000017</key>
+		<dict>
+			<key>fileRef</key>
+			<string>000000000000000000000015</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

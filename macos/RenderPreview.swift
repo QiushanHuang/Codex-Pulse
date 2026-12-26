@@ -12,7 +12,7 @@ struct RenderPreview {
                 .frame(width:width,height:height)
                 .background(PulseWidgetBackground())
                 .clipShape(RoundedRectangle(cornerRadius:24))
-                .environment(\.colorScheme,.dark).environment(\.locale,Locale(identifier:"zh_CN"))
+                .environment(\.colorScheme,.dark).environment(\.locale,PulseL10n.locale)
             let renderer=ImageRenderer(content:view);renderer.scale=2
             guard let cgImage=renderer.cgImage else { throw NSError(domain:"RenderPreview",code:1) }
             let rep=NSBitmapImageRep(cgImage:cgImage)

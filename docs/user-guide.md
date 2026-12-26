@@ -4,52 +4,65 @@
 
 [English](#english) · [简体中文](#中文) · [README](../README.md)
 
+## Choose a language
+
+Click the waveform in the menu bar and open **Language** (语言), or go to
+**Settings → General → Language**. Choose **English**, **简体中文** or **Follow System**.
+New installations follow the system. When Chinese is your first preferred language,
+Pulse uses Simplified Chinese. Other system languages use English.
+
+Switching takes effect without a restart. The workbench, settings, sticky cards,
+sidebar and new task and quota alerts use your selection. macOS schedules widget
+refreshes, so a widget may briefly show the previous language. Delivered notifications
+keep their original text. Pulse preserves session titles, your custom text, third-party
+messages and historical values. Diagnostic logs and CLI output may use another language.
+
 ## Everyday use
 
-Launch Codex Pulse after signing in to Codex. In **总览** (Overview), click **需要关注**,
-**运行中** or **轮次结束** to filter sessions in place. Click again to clear the filter.
-Use the **状态优先** menu to sort by status, recent activity or cumulative Tokens.
+Launch Codex Pulse after signing in to Codex. In **Overview**, click **Needs attention**,
+**Running** or **Turn ended** to filter sessions in place. Click again to clear the filter.
+Use the **Status first** menu to sort by status, recent activity or cumulative Tokens.
 Resize the window to see more rows. Scroll in the list or use the arrows beside the
-visible range to move one screen at a time. Select a session to inspect it in **任务** (Tasks).
+visible range to move one screen at a time. Select a session to inspect it in **Tasks**.
 On taller windows the right column can show the three highest session totals. Select
 one to open its comparison. These are local session totals, separate from account usage.
 
 Use **⌘F** to search the latest 30 local unarchived sessions by name or ID. Switch to
-**用量对比** to compare cumulative Token counts. Press **Esc** to clear the query while
+**Compare usage** to compare cumulative Token counts. Press **Esc** to clear the query while
 keeping the status filter. Press **⌘O**, double-click a task, or use the arrow on its
 Overview row to open it in Codex. An asynchronous question can count as both active
 and needing attention. **⌘1–6** go to the six workbench pages in order. **⌃⌘S**
 toggles text labels in the navigation column.
 
-In **额度与用量** (Quota & Usage), select a quota window to inspect its trend and
+In **Quota & Usage**, select a quota window to inspect its trend and
 reset time. Consumption estimates require at least five minutes of continuous observations.
-**账号 Token** shows daily and weekly service totals. **时段分析** lets you select a
+The **Account Tokens** tab shows daily and weekly service totals. **History** lets you select a
 time range for locally recorded Credit, quota and task Token history.
 
-**Quota decimal places.** Go to **额度与用量 → 额度窗口 → 小数位**
-to set **总览与详情** (workbench), **侧边栏** (sidebar) and **便签与圆环** (sticky cards and
+**Quota decimal places.** Go to **Quota & Usage → Quota Windows → Decimals**
+to set **Workbench**, **Sidebar** and **Sticky & Ring** (sticky cards and
 mini ring) independently. You can also right-click the sidebar or a sticky card and
-choose **额度小数位**. For the mini ring, choose **环内显示 → 剩余百分比** to center the number.
+choose **Quota decimals**. For the mini ring, choose **Ring content → Quota left** to center the number.
 Automatic shows up to two fractional digits and omits trailing zeros. The other
 choices round to a whole percentage, one digit or two. The current [Codex App Server
 schema](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
 uses integer percentages. A reading of 76% displayed as 76.00% still has whole-percent
 resolution. This setting leaves Credit balances, raw measurements, alert thresholds and lighting unchanged.
 
-The menu-bar waveform offers Open, Sticky Mode, Settings and Quit. Settings switches
+The waveform menu opens the workbench, sticky card and Settings. You can also quit Pulse there. Settings switches
 between a plain waveform and a waveform with a lower quota arc. The arc represents
 the lowest remaining main Codex quota; unavailable data has a dashed arc. Appearance
 can follow the system or use light/dark mode independently of keyboard colors.
-In **Settings → 通用**, choose whether to include a percentage or task counts next
+In **Settings → General**, choose whether to include a percentage or task counts next
 to the icon. ▶ counts running sessions and ! counts sessions that need attention.
-Task and quota notifications are under **Settings → 提醒与通知**.
+Task and quota notifications are under **Settings → Notifications**.
 
 ### Appearance and layout
 
-Open **外观与布局** in the workbench or Settings. Choose a recipe, or set the two
+Open **Appearance & Layout** in the workbench or Settings. Choose a recipe, or set the two
 colors, navigation material, interaction feedback, overview layout and density
-individually. The three view buttons on Overview also switch layouts. Under **布局**,
-**总览会话随窗口高度展开** lets you browse up to 30 sessions. Turn it off to set a limit
+individually. The three view buttons on Overview also switch layouts. Under **Layout**,
+**Fit the session list to the window** lets you browse up to 30 sessions. Turn it off to set a limit
 of 3–12 sessions. Existing custom limits are preserved. Drag the
 sample ring to check the material against different backgrounds. Double-click to
 reset its preview position. Store up to eight named combinations locally. Replacing
@@ -64,21 +77,21 @@ The standalone **Codex Pulse Preview** uses synthetic sessions and temporary pre
 
 ### Working across displays
 
-Click the waveform in the menu bar on the display you are using. **在此屏打开便签**
-brings the sticky card to that display. Click **在此屏开启侧边栏** to open the sidebar
-and its details. If it is already open elsewhere, choose **将侧边栏移至此屏**.
+Click the waveform in the menu bar on the display you are using. **Open Sticky Card Here**
+brings the sticky card to that display. Click **Open Sidebar Here** to open the sidebar
+and its details. If it is already open elsewhere, choose **Move Sidebar Here**.
 This moves the existing sidebar for the current session. It preserves the saved
 display and follow-primary rule. To make a new location permanent, choose a
 display in Settings or drag the handle to an edge.
 
 Use **⌘⇧M** for sticky mode. Enable pinning to keep the card above ordinary windows.
-To inspect a task from the mini ring, select a temporary panel under **单击圆环临时展开**,
+To inspect a task from the mini ring, select a temporary panel under **On ring click**,
 open it and click its expand button. Closing the workbench, including from native
 full screen, leaves the original card and enabled sidebar available. Dismissing
 the temporary panel leaves the ring in place. Docking or deliberately closing the
 card keeps it hidden. Settings is independent. Quit Pulse to stop monitoring.
 
-The sticky card's size menu and **Settings → 便签与侧边栏** offer **Mini** (96 × 96),
+The sticky card's size menu and **Settings → Sticky & Sidebar** offer **Mini** (96 × 96),
 **Strip** (326 × 72), **Compact** (220 × 180), and **Standard** (344 × 400) in points.
 Mini is a resizable ring. Strip shows both Codex windows and task status. Compact adds
 reset time and consumption rate. Standard keeps trends and recent tasks. Size and pin choices are saved.
@@ -88,14 +101,14 @@ close actions. Unknown or stale quota appears as a dash instead of a current num
 The right-click menu includes a continuous **40–160-point size slider**, quick sizes,
 and a reset to 96 points. The ring and number scale together and the selection is saved.
 The same diameter control is available in Settings while Mini is selected.
-**单击圆环临时展开** selects no expansion, a compact information panel, or a standard
+**On ring click** selects no expansion, a compact information panel, or a standard
 information panel. The ring stays in place and retains its size and mode. Click the
 ring again, click outside, press Esc, or use the panel's close button to dismiss it.
 Dragging the ring also dismisses the panel. The choice is saved in Settings or the
 ring's right-click menu; manual sticky mode changes remain separate.
 The full circular face and rim are draggable; transparent corners are excluded.
 
-Enable **屏幕侧边栏** from the menu bar, workbench, or the same Settings page (**⌘⇧B**
+Enable the sidebar from the menu bar, workbench, or the same Settings page (**⌘⇧B**
 toggles it). Choose the left/right edge, display, and auto-hide or always-visible mode.
 Hover over the edge to reveal the vertical rail immediately, with today's Codex
 token count and enabled quota sources. The callout points to the selected source
@@ -109,19 +122,19 @@ show the value in the center. The inner dots show the five-hour balance when sup
 and remain a static guide for sources with a weekly limit alone.
 
 Choose an overview, vertical ring stack, horizontal ring row, or quota bars
-under **便签与侧边栏 → 侧边栏 → 单击展开**. Rings show the weekly balance on the
+under **Sticky & Sidebar → Sidebar → On click**. Rings show the weekly balance on the
 outside and the five-hour balance on the inside when available. Hover over a readout to
-see both values and any reset times. **跟随系统主屏幕** moves the handle and panel when
-macOS changes the primary display. Choose glass or solid in **桌面材质**. Adjust the
+see both values and any reset times. **Follow the main display** moves the handle and panel when
+macOS changes the primary display. Choose glass or solid in **Desktop material**. Adjust the
 glass preset, material, and transparency for the rail, preview, overview, and mini
-ring under **材质与圆环**. Select **薄荷圆环** there or in the ring's context menu
+ring under **Material & Ring**. Select **Mint ring** there or in the ring's context menu
 for clear glass, a mint arc, subdued inner markings, and a numeric center.
 
-Turn on **设置 → 通用 → 显示 Antigravity 额度** to add Gemini and Claude/GPT to the sidebar and quota
+Turn on **Settings → General → Show Antigravity quota** to add Gemini and Claude/GPT to the sidebar and quota
 workbench. This setting is off by default. It reads the signed-in Google Antigravity CLI
 (`agy` 1.1.11 or later) through `/usage` and refreshes every two minutes while monitoring.
 
-In **单击面板内容**, independently choose quota, reset time, consumption estimates, task
+In **Panel content**, independently choose quota, reset time, consumption estimates, task
 counters, recent tasks and trends; select 1–8 recent tasks. The default shows quota,
 reset time and three tasks. Hidden sections disappear and smaller selections shorten
 the panel. Reset and consumption choices apply only when quota is shown.
@@ -135,13 +148,13 @@ To start at login, add `/Applications/Codex Pulse.app` to macOS Login Items.
 ### LIGHTSPEED direct connection
 
 A full-size **G913** with the matched LIGHTSPEED receiver (C547) and firmware can run with G HUB closed.
-In **设备** (⌘4), choose **LIGHTSPEED 直连**, quit G HUB and other RGB controllers,
-press Shift on the keyboard and click **查找设备**. Select the matching keyboard.
-With linking off, **试灯 2 秒** requests mint F1–F10 and a purple numpad, then
+In **Devices** (⌘4), choose **LIGHTSPEED Direct**, quit G HUB and other RGB controllers,
+press Shift on the keyboard and click **Scan for Devices**. Select the matching keyboard.
+With linking off, **Test lights for 2s** requests mint F1–F10 and a purple numpad, then
 returns RGB control to the keyboard. Check the physical colors yourself.
 The app verifies acknowledgement and release, not the optical result.
 
-Enable **键盘联动** separately for live status. Pulse sends temporary colors.
+Enable **Keyboard lighting** separately for live status. Pulse sends temporary colors.
 Without an ambient preset, low light or a custom background, ordinary keys are
 dark during direct control. The keyboard manages its own dimming, sleep and
 hardware brightness. This mode does not rewrite onboard profiles or key assignments.
@@ -155,9 +168,9 @@ power-cycle the original keyboard and rescan. Do not delete recovery records.
 ### G HUB connection
 
 1. Start G HUB, connect a full-size G913 using LIGHTSPEED or USB and disable onboard mode.
-2. In **设备**, explicitly select the supported layout. Pulse controls only one selected
+2. In **Devices**, explicitly select the supported layout. Pulse controls only one selected
    device and does not automatically switch to another when it disconnects.
-3. In **联动规则**, enable linking. Use the one/two/three/four-task demos to inspect the
+3. In **Lighting Rules**, enable linking. Use the one/two/three/four-task demos to inspect the
    keypad, or completion/reset/low-quota demos to inspect signals. Demos return to live
    state automatically; ending a demo early does not change quota or task history.
 4. Choose task styles and a 2–30 second cycle. Adjust global and per-region brightness;
@@ -167,19 +180,19 @@ power-cycle the original keyboard and rescan. Do not delete recovery records.
    (1–120 minutes, later than dimming). G HUB/keyboard applies these settings. The
    five-second full-white test is for visual comparison, not a photometric measurement.
 
-**灯效工作室** offers 48 presets, 10 palettes, five brightness layouts and eight zones:
+**Lighting Studio** offers 48 presets, 10 palettes, five brightness layouts and eight zones:
 G1–G5, letters, number row, modifiers, space, navigation, arrows and Esc/F11/F12.
-Search by name/color/effect, filter categories or page through presets. Paging alone
+Search by name, color or effect in English or Chinese, filter categories or page through presets. Paging alone
 does not change the active effect. Select a preset to save/apply it.
 
-Turn on **低亮底光** for the typing area, all configurable keys, or selected zones.
+Turn on **Base lighting** for the typing area, all configurable keys, or selected zones.
 Choose a single color or a horizontal/vertical gradient and set the bottom-layer
 brightness. Reactive pulses take priority over this layer. Quota keys, the numeric
 keypad, and the logo keep their status effects. The keyboard's idle and sleep settings
 still govern its output.
 
-**设计预览** simulates offline; clicking its keycaps only changes the preview.
-**实机发送帧** displays colors sent to the device. The display and keyboard may differ.
+The **Design** preview works offline. Clicking its keycaps only changes the preview.
+The **Sent frames** view shows the colors sent to the device. The display and keyboard may differ.
 Ordinary typing can drive reactive effects after Input Monitoring authorization.
 Physical G1–G5 independent keypress detection is not implemented; the existing macros
 are preserved and ordinary keys can still drive effects in the G-key region.
@@ -187,9 +200,9 @@ are preserved and ordinary keys can still drive effects in the G-key region.
 ## Input Monitoring
 
 Quota, task monitoring and non-reactive lighting do not require key-event access.
-Enable **响应普通键盘输入** only if you want typing-driven effects. In macOS
+Enable **React to key presses** only if you want typing-driven effects. In macOS
 **Privacy & Security → Input Monitoring**, enable the installed Codex Pulse and quit/reopen
-it. **设置 → 隐私与诊断** shows permission checks, listener status and event counters.
+it. **Settings → Privacy & Diagnostics** shows permission checks, listener status and event counters.
 A verified listener plus increasing counters confirms delivery to Pulse, not LED behavior.
 
 Ad-hoc builds can change identity on update. If permission is enabled but the listener
@@ -253,6 +266,12 @@ a backup. If you enabled the legacy source login agent, first run
 ## 中文
 
 [English](#english) · [简体中文](#中文)
+
+### 选择语言
+
+点菜单栏波形，打开「语言」（Language），或进入「设置 → 通用 → 语言」。可选「跟随系统」「简体中文」和「English」。初次安装默认跟随系统，系统首选语言为中文时使用简体中文，其他情况使用英文。
+
+切换后无需重启，工作台、设置、便签、侧边栏和新发出的任务与额度提醒会采用所选语言。小组件由 macOS 安排刷新，可能稍后才更新。已送达的通知保留原文。会话标题、自定义文字、第三方消息和历史数据保持原样。命令行输出与排查日志可能使用其他语言。
 
 ### 日常使用
 
@@ -366,7 +385,7 @@ Codex 还显示当前账号、近期会话和 Token 用量。单击用量条或�
    这些参数交给 G HUB/键盘执行；五秒满白自检仅供目视比较，不是实体光度测量。
 
 **灯效工作室**提供 48 个预设、10 组色板、5 种亮度布局及 G1–G5、字母、数字行、修饰键、
-空格、导航、方向键、Esc/F11/F12 八区。支持名称/颜色/效果搜索、分类、翻页。
+空格、导航、方向键、Esc/F11/F12 八区。支持按中文或英文名称、颜色、效果搜索，也可以按类别筛选或翻页。
 翻页不应用，点击预设才保存并应用。
 
 开启**低亮底光**后，可为打字区、全部可配置键或所选分区设置底色和亮度，支持单色、

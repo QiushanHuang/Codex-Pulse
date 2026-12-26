@@ -19,6 +19,9 @@ shared = obj(1,'PBXFileReference',lastKnownFileType='sourcecode.swift',path='Wid
 widget = obj(2,'PBXFileReference',lastKnownFileType='sourcecode.swift',path='Widget.swift',sourceTree='<group>')
 product = obj(3,'PBXFileReference',explicitFileType='wrapper.app-extension',path='CodexPulseWidget.appex',sourceTree='BUILT_PRODUCTS_DIR',includeInIndex=0)
 builds = [obj(4,'PBXBuildFile',fileRef=shared),obj(5,'PBXBuildFile',fileRef=widget)]
+languages = [obj(20+i, 'PBXFileReference',lastKnownFileType='sourcecode.swift',path=name,sourceTree='<group>')
+             for i,name in enumerate(('Localization.swift', 'ServiceMessages.swift'))]
+builds += [obj(22+i, 'PBXBuildFile', fileRef=ref) for i,ref in enumerate(languages)]
 sources = obj(6,'PBXSourcesBuildPhase',buildActionMask=2147483647,files=builds,runOnlyForDeploymentPostprocessing=0)
 frameworks = obj(7,'PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[],runOnlyForDeploymentPostprocessing=0)
 resources = obj(8,'PBXResourcesBuildPhase',buildActionMask=2147483647,files=[],runOnlyForDeploymentPostprocessing=0)
@@ -35,11 +38,11 @@ configlist = obj(11,'XCConfigurationList',buildConfigurations=configs,defaultCon
 target = obj(12,'PBXNativeTarget',name='CodexPulseWidget',productName='CodexPulseWidget',productType='com.apple.product-type.app-extension',productReference=product,
              buildConfigurationList=configlist,buildPhases=[sources,frameworks,resources],buildRules=[],dependencies=[])
 products = obj(13,'PBXGroup',children=[product],name='Products',sourceTree='<group>')
-main = obj(14,'PBXGroup',children=[shared,widget,products],sourceTree='<group>')
+main = obj(14,'PBXGroup',children=[shared,widget,*languages,products],sourceTree='<group>')
 projconfigs = [obj(15,'XCBuildConfiguration',name='Debug',buildSettings={}),obj(16,'XCBuildConfiguration',name='Release',buildSettings={})]
 projlist = obj(17,'XCConfigurationList',buildConfigurations=projconfigs,defaultConfigurationIsVisible=0,defaultConfigurationName='Release')
 root = obj(18,'PBXProject',attributes={'LastUpgradeCheck':'2660'},buildConfigurationList=projlist,compatibilityVersion='Xcode 14.0',
-           developmentRegion='en',hasScannedForEncodings=0,knownRegions=['en','Base'],mainGroup=main,productRefGroup=products,projectDirPath='',projectRoot='',targets=[target])
+           developmentRegion='en',hasScannedForEncodings=0,knownRegions=['en','zh-Hans','Base'],mainGroup=main,productRefGroup=products,projectDirPath='',projectRoot='',targets=[target])
 with (project/'project.pbxproj').open('wb') as f:
     plistlib.dump({'archiveVersion':'1','classes':{},'objectVersion':'56','objects':objects,'rootObject':root},f)
 print(project)

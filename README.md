@@ -6,16 +6,16 @@
 <p align="center">
   <a href="#english"><img src="docs/images/badges/english.svg" alt="English"></a>
   <a href="#中文"><img src="docs/images/badges/chinese.svg" alt="简体中文"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.3.0"><img src="docs/images/badges/version.svg" alt="v2.3.0"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.4.0"><img src="docs/images/badges/version.svg" alt="v2.4.0"></a>
   <a href="#get-started"><img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon"></a>
   <a href="LICENSE"><img src="docs/images/badges/mit.svg" alt="MIT"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.dmg"><img src="docs/images/badges/dmg.svg" alt="Download DMG"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.zip"><img src="docs/images/badges/zip.svg" alt="ZIP"></a>
-  <a href="docs/releases/v2.3.0.md#english"><img src="docs/images/badges/release.svg" alt="Release notes"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/SHA256SUMS.txt"><img src="docs/images/badges/sha256.svg" alt="SHA-256"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/Codex-Pulse-v2.4.0-macos-arm64.dmg"><img src="docs/images/badges/dmg.svg" alt="Download DMG"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/Codex-Pulse-v2.4.0-macos-arm64.zip"><img src="docs/images/badges/zip.svg" alt="ZIP"></a>
+  <a href="docs/releases/v2.4.0.md#english"><img src="docs/images/badges/release.svg" alt="Release notes"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/SHA256SUMS.txt"><img src="docs/images/badges/sha256.svg" alt="SHA-256"></a>
 </p>
 
 <p align="center">
@@ -28,9 +28,10 @@
 
 ## Get started
 
-1. **Download and verify.** Choose the DMG or ZIP for an Apple Silicon Mac running macOS 14 or later. Both include Python and Node.js. From your downloads folder, run `shasum -a 256 Codex-Pulse-v2.3.0-macos-arm64.dmg` and compare the result with the matching entry in `SHA256SUMS.txt`. For the ZIP, use its filename instead.
+1. **Download and verify.** Choose the DMG or ZIP for an Apple Silicon Mac running macOS 14 or later. Both include Python and Node.js. From your downloads folder, run `shasum -a 256 Codex-Pulse-v2.4.0-macos-arm64.dmg` and compare the result with the matching entry in `SHA256SUMS.txt`. For the ZIP, use its filename instead.
 2. **Install.** Quit any previous copy and drag **Codex Pulse.app** into **Applications**. Sign in to Codex. Pulse looks for the CLI included with Codex or ChatGPT, or a `codex` executable it can access.
-3. **Open a session.** Click the waveform in the menu bar. Choose the count of sessions needing attention, select one and press **⌘O** to return to it in Codex. The app interface is in Simplified Chinese.
+3. **Choose a language.** New installations follow your system language. Pulse uses Simplified Chinese when Chinese is your first preferred language and English otherwise. To switch instantly, open **Settings → General → Language** or click the menu bar waveform and choose **Language**. Select **Follow System**, **简体中文** or **English**.
+4. **Open a session.** Click the waveform and choose **Tasks** or, when available, **Needs attention**. Select a session and press **⌘O** to return to it in Codex.
 
 > The public download is **ad-hoc signed and not notarized by Apple**. If macOS blocks it, check the troubleshooting guide before opening it. A signing change may require Input Monitoring permission again.
 
@@ -47,16 +48,16 @@ Click a status card in Overview to see matching sessions. Click it again to clea
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-    <img src="docs/images/overview-light.png" width="880" alt="Overview showing pending, running and finished sessions with quota and account usage">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark-en.png">
+    <img src="docs/images/overview-light-en.png" width="880" alt="Overview showing pending, running and finished sessions with quota and account usage">
   </picture><br>
-  <sub>The workbench with sample sessions. The screenshot follows your light or dark theme.</sub>
+  <sub>The English workbench with sample sessions, shown in your light or dark theme.</sub>
 </p>
 
 <p align="center">
-  <a href="docs/images/quota-first-dark.png"><img src="docs/images/badges/gallery.svg" alt="Quota first"></a>
-  <a href="docs/images/quota-precision.png"><img src="docs/images/badges/precision.svg" alt="Decimal places"></a>
-  <a href="docs/images/appearance-light.png"><img src="docs/images/badges/themes.svg" alt="Appearance"></a>
+  <a href="docs/images/quota-first-dark-en.png"><img src="docs/images/badges/gallery.svg" alt="Quota first"></a>
+  <a href="docs/images/quota-precision-en.png"><img src="docs/images/badges/precision.svg" alt="Decimal places"></a>
+  <a href="docs/images/appearance-light-en.png"><img src="docs/images/badges/themes.svg" alt="Appearance"></a>
 </p>
 
 | Action | Shortcut |
@@ -71,8 +72,8 @@ Click a status card in Overview to see matching sessions. Click it again to clea
 ## Keep Pulse on the display you use
 
 <p align="center">
-  <img src="docs/images/sticky-mini-dark.png" width="82" alt="Mini quota ring">　
-  <img src="docs/images/sticky-strip-dark.png" width="326" alt="Horizontal card with two quota windows and task status">
+  <img src="docs/images/sticky-mini-dark-en.png" width="82" alt="Mini quota ring">　
+  <img src="docs/images/sticky-strip-dark-en.png" width="326" alt="Horizontal card with two quota windows and task status">
 </p>
 
 - **Menu bar.** Click the waveform on the target display. Bring the sticky card there or move the sidebar for this session. Your saved display preference stays intact.
@@ -90,7 +91,7 @@ Choose from three layouts and eight palettes, then save up to eight combinations
 | Task status | A running session can also be waiting for input. A finished turn means the reply ended. |
 | Tokens | Session totals and local changes cover activity observed on this Mac. Account usage can include a different set of sessions and dates. |
 
-Choose **Settings → Reminders & Notifications** to configure task and quota alerts.
+Choose **Settings → Notifications** to configure task and quota alerts.
 
 Pulse stores settings, session metadata and usage history in `~/Library/Application Support/CodexPulse/`. Its history excludes conversation bodies and login tokens. Closing a window keeps monitoring active. Quit Pulse to stop it.
 
@@ -103,13 +104,13 @@ Pulse stores settings, session metadata and usage history in `~/Library/Applicat
 <details>
 <summary><strong>Optional Logitech G913 lighting</strong></summary>
 
-All monitoring views work without a keyboard. With a compatible full-size G913 and LIGHTSPEED receiver, quit G HUB and other lighting controllers. Open Devices with **⌘4**, select direct mode and the keyboard, then try the two-second light test before enabling linking.
+All monitoring views work without a keyboard. With a compatible full-size G913 and LIGHTSPEED receiver, quit G HUB and other lighting controllers. Open **Devices** with **⌘4**, choose **LIGHTSPEED Direct** and select your keyboard. With linking off, choose **Test lights for 2s** to check the colors.
 
 F1–F10 show quota and the number pad signals task activity. G HUB mode is also available. Reactive typing effects require Input Monitoring.
 
 <p align="left">
   <a href="docs/user-guide.md#device-setup-and-effects"><img src="docs/images/badges/keyboard.svg" alt="G913 setup"></a>
-  <a href="docs/images/lighting-studio-light.png"><img src="docs/images/badges/studio.svg" alt="Lighting Studio"></a>
+  <a href="docs/images/lighting-studio-light-en.png"><img src="docs/images/badges/studio.svg" alt="Lighting Studio"></a>
 </p>
 
 </details>
@@ -147,23 +148,24 @@ open "build/desktop-preview/Codex Pulse Preview.app"
 <p align="center">
   <a href="#english"><img src="docs/images/badges/english.svg" alt="English"></a>
   <a href="#中文"><img src="docs/images/badges/chinese.svg" alt="简体中文"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.3.0"><img src="docs/images/badges/version.svg" alt="v2.3.0"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/tag/v2.4.0"><img src="docs/images/badges/version.svg" alt="v2.4.0"></a>
   <a href="#安装与首次启动"><img src="docs/images/badges/mac.svg" alt="macOS 14+ · Apple Silicon"></a>
   <a href="LICENSE"><img src="docs/images/badges/mit.svg" alt="MIT"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.dmg"><img src="docs/images/badges/dmg-zh.svg" alt="下载 DMG 安装包"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/Codex-Pulse-v2.3.0-macos-arm64.zip"><img src="docs/images/badges/zip-zh.svg" alt="ZIP 压缩包"></a>
-  <a href="docs/releases/v2.3.0.md"><img src="docs/images/badges/release-zh.svg" alt="更新说明"></a>
-  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.3.0/SHA256SUMS.txt"><img src="docs/images/badges/sha256.svg" alt="SHA-256"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/Codex-Pulse-v2.4.0-macos-arm64.dmg"><img src="docs/images/badges/dmg-zh.svg" alt="下载 DMG 安装包"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/Codex-Pulse-v2.4.0-macos-arm64.zip"><img src="docs/images/badges/zip-zh.svg" alt="ZIP 压缩包"></a>
+  <a href="docs/releases/v2.4.0.md"><img src="docs/images/badges/release-zh.svg" alt="更新说明"></a>
+  <a href="https://github.com/QiushanHuang/Codex-Pulse/releases/download/v2.4.0/SHA256SUMS.txt"><img src="docs/images/badges/sha256.svg" alt="SHA-256"></a>
 </p>
 
 ## 安装与首次启动
 
-1. **下载并校验。** 适用于 Apple Silicon Mac，系统要求 macOS 14 或更新版本。DMG 和 ZIP 都已内置 Python 与 Node.js。在下载目录运行 `shasum -a 256 Codex-Pulse-v2.3.0-macos-arm64.dmg`，与 `SHA256SUMS.txt` 的同名记录比对。使用 ZIP 时换成对应文件名。
+1. **下载并校验。** 适用于 Apple Silicon Mac，系统要求 macOS 14 或更新版本。DMG 和 ZIP 都已内置 Python 与 Node.js。在下载目录运行 `shasum -a 256 Codex-Pulse-v2.4.0-macos-arm64.dmg`，与 `SHA256SUMS.txt` 的同名记录比对。使用 ZIP 时换成对应文件名。
 2. **安装应用。** 退出旧版，把 **Codex Pulse.app** 拖入「应用程序」，再登录 Codex。Pulse 会查找 Codex 或 ChatGPT 自带的命令行工具，也支持应用能访问的 `codex` 可执行文件。
-3. **回到会话。** 启动 Pulse，点菜单栏的波形，选择「需要关注」。选中一条会话，按 **⌘O** 就能回到 Codex 继续处理。
+3. **选择语言。** 初次安装默认跟随系统。系统首选语言为中文时显示简体中文，其他语言显示英文。打开「设置 → 通用 → 语言」，或点菜单栏波形，选择「语言」（Language），即可在「跟随系统」「简体中文」和「English」之间即时切换。
+4. **回到会话。** 点菜单栏的波形，打开「任务」。有待处理的会话时，也可直接点「需要关注」。选中一条会话，按 **⌘O** 就能回到 Codex 继续处理。
 
 > 公开包采用 **ad-hoc 签名，未经 Apple 公证**。如果 macOS 阻止打开，请先核对下载文件，再查看故障排查指南。签名身份变化后，系统可能要求重新授权输入监控。
 

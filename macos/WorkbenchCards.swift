@@ -165,7 +165,7 @@ struct PulseLayoutControl: View {
         .padding(3)
         .background(.primary.opacity(0.055), in: Capsule())
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("总览布局")
+        .accessibilityLabel(L("总览布局", "Overview layout"))
     }
 
     private var buttons: some View {

@@ -6,7 +6,7 @@
 
 ## First launch
 
-The v2.3.0 arm64 download is ad-hoc signed, not signed with a Developer ID certificate
+The v2.4.0 arm64 download is ad-hoc signed, not signed with a Developer ID certificate
 and not Apple-notarized. Verify its SHA-256 against the same release's checksums, copy
 the app into Applications and attempt to open it. If macOS blocks it, look in System
 Settings → Privacy & Security for Open Anyway and confirm only for the downloaded
@@ -23,6 +23,12 @@ This verifies the bundle's seal, not Apple notarization or developer identity. I
 archive checksum differs, obtain a fresh copy before continuing. If the seal fails,
 do not use that bundle. A source build is an alternative if you have the build tools.
 
+## Language and display
+
+- **I cannot read the menus.** Click the waveform in the menu bar, open **语言** (Language) and select **English**. You can also use **Settings → General → Language**. **Follow System** uses Simplified Chinese when Chinese is first in your preferred languages and English otherwise.
+- **Some text stayed in the previous language.** The workbench, sticky cards, sidebar and new alerts use the selected language. macOS may refresh widgets later. Notifications already delivered keep their original text.
+- **A session title or error is in another language.** Pulse preserves user text, session titles, third-party messages and stored history. CLI output and diagnostic logs may also use their original language.
+
 ## Symptoms
 
 | Symptom | Check / action |
@@ -38,7 +44,7 @@ do not use that bundle. A source build is an alternative if you have the build t
 | Typing has no effect | Use a reactive preset, enable ordinary keyboard response and check actual listener status/counters in Privacy & Diagnostics |
 | Permission enabled but listener fails after update | Quit/reopen; if identity changed, replace the old Input Monitoring entry with the current installed app |
 | Dim lights | Check global × region brightness, idle dimming and G HUB settings; compare the five-second white self-test |
-| Window seems missing | Click the waveform on the desired display and choose 在此屏打开便签 or 将侧边栏移至此屏. To detach a docked ring, drag the edge handle onto your desktop. |
+| Window seems missing | Click the waveform on the desired display and choose **Open Sticky Card Here** or **Move Sidebar Here**. To detach a docked ring, drag the edge handle onto your desktop. |
 
 Input Monitoring status is established by the running app, not inferred from an old
 checkbox. Secure Input may temporarily block events. G HUB's private local interface
@@ -69,7 +75,7 @@ checked on a newer Apple Silicon Mac, not a clean macOS 14 installation.
 
 ### 首次打开
 
-v2.3.0 arm64 包为 ad-hoc 签名，没有 Developer ID 证书，也未经 Apple 公证。
+v2.4.0 arm64 包为 ad-hoc 签名，没有 Developer ID 证书，也未经 Apple 公证。
 核对同一 Release 的 SHA-256，复制到应用程序后尝试打开。
 如被阻止，在系统设置 → 隐私与安全性中查找“仍要打开”，只确认你主动下载的 Pulse。
 不同 macOS 和管理策略可能没有相同入口；受管理设备可能需要管理员处理。
@@ -81,6 +87,12 @@ codesign --verify --deep --strict "/Applications/Codex Pulse.app"
 
 这只检查包完整性，不代表 Apple 公证或开发者证书。
 校验和不一致时重新下载；签名封装校验失败时不要继续使用该包。
+
+### 语言与显示
+
+- **界面是英文，怎样换回中文？** 点菜单栏波形，打开 **Language**，选择「简体中文」。也可在 **Settings → General → Language** 中切换。选择「跟随系统」后，若系统首选语言是中文，Pulse 会显示简体中文，其他情况显示英文。
+- **部分内容仍是原来的语言。** 工作台、便签、侧边栏和新提醒采用所选语言。小组件可能需要等 macOS 刷新，已经送达的通知会保留原文。
+- **会话名称或报错仍是其他语言。** 用户输入、会话标题、第三方消息和历史记录保留原文。命令行输出和排查日志也可能沿用原始语言。
 
 ### 常见问题
 

@@ -15,7 +15,7 @@ except ImportError:
     from signing_identity import available_identities, load_profile, select_signing_identity, ensure_compatible, pin_identity
 
 ROOT = Path(__file__).resolve().parent.parent
-APP_SOURCES = ['UsageTimelineModel', 'UsageTimeline', 'TaskAlertPolicy', 'SnapshotObserver', 'TaskNotifications', 'QuotaNotificationSettings', 'QuotaResetViews', 'UsageAnalytics', 'ApplicationLifecycle', 'RuntimePaths', 'InputAuthorization', 'AmbientDesignPreview', 'InputMonitorState', 'AmbientCatalog', 'AmbientLighting', 'AmbientLibrary', 'MenuBar', 'LightingDiagram', 'WindowPresentation', 'StickyPresentation', 'DesktopPresentation', 'SidebarViews', 'SidebarController', 'DesktopSurfaceSettings', 'StickyWindowSupport', 'StickyExpansion', 'StickyDashboard', 'PresetPagination', 'PulseConfiguration',
+APP_SOURCES = ['Localization', 'ServiceMessages', 'UsageTimelineModel', 'UsageTimeline', 'TaskAlertPolicy', 'SnapshotObserver', 'TaskNotifications', 'QuotaNotificationSettings', 'QuotaResetViews', 'UsageAnalytics', 'ApplicationLifecycle', 'RuntimePaths', 'InputAuthorization', 'AmbientDesignPreview', 'InputMonitorState', 'AmbientCatalog', 'AmbientLighting', 'AmbientLibrary', 'MenuBar', 'LightingDiagram', 'WindowPresentation', 'StickyPresentation', 'DesktopPresentation', 'SidebarViews', 'SidebarController', 'DesktopSurfaceSettings', 'StickyWindowSupport', 'StickyExpansion', 'StickyDashboard', 'PresetPagination', 'PulseConfiguration',
                'PulseStyle', 'AppearanceSettings', 'DesktopGlass', 'SidebarQuotaViews', 'SidebarUsageViews', 'WorkbenchState', 'WorkbenchCards', 'WorkbenchOverview', 'WorkbenchTaskPage', 'WorkbenchQuotaPage', 'WorkbenchViews', 'App']
 
 
@@ -101,7 +101,7 @@ def main():
         cli_configuration['PulseAntigravityCLI'] = '../Helpers/agy'
     versions = plistlib.loads((ROOT / 'macos/WidgetInfo.plist').read_bytes())
     common = {'CFBundleDevelopmentRegion':'en', 'CFBundleVersion':versions['CFBundleVersion'],
-              'CFBundleShortVersionString':versions['CFBundleShortVersionString'], 'LSMinimumSystemVersion':'14.0'}
+              'CFBundleShortVersionString':versions['CFBundleShortVersionString'], 'LSMinimumSystemVersion':'14.0', 'CFBundleLocalizations':['en','zh-Hans']}
     plist(app / 'Contents/Info.plist', {**common, 'CFBundleIdentifier':'local.qiushan.CodexPulse',
           'CFBundleName':'Codex Pulse', 'CFBundleDisplayName':'Codex Pulse', 'CFBundleExecutable':'CodexPulse',
           'CFBundlePackageType':'APPL', 'NSHighResolutionCapable':True,

@@ -59,7 +59,7 @@ struct SidebarUsageRail: View {
         let value = fresh ? amount.map { PulseUsageFormat.compact(Double($0)) } ?? "—" : "—"
         return Button(action: open) {
             VStack(spacing: 3) {
-                Text("今日").font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                Text(L("今日", "Today")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Text(value)
                     .font(.system(size: 16, weight: .semibold, design: .rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -68,7 +68,7 @@ struct SidebarUsageRail: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel("打开用量总览").accessibilityValue(value)
+            .accessibilityLabel(L("打开用量总览", "Open usage overview")).accessibilityValue(value)
     }
 
     private func sourceButton(_ source: SidebarQuotaSource, row: SidebarQuotaReadout) -> some View {
@@ -90,13 +90,14 @@ struct SidebarUsageRail: View {
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(row.accessibilityName).accessibilityValue(row.summary(showReset: false, precision: precision))
-            .accessibilityHint("单击打开用量总览")
+            .accessibilityHint(L("单击打开用量总览", "Click for usage details"))
     }
 }
 
 private struct SidebarUsageWindow: Identifiable {
     let id: String
     let label: String
+    var displayLabel: String { PulseL10n.message(label) }
     let value: DesktopQuotaValue
     let reset: Double?
     let history: [QuotaPoint]
@@ -139,7 +140,7 @@ private struct SidebarUsageMeters: View {
 
     var body: some View {
         if windows.isEmpty {
-            Text("等待额度数据").font(.caption).foregroundStyle(.secondary)
+            Text(L("等待额度数据", "Waiting for quota")).font(.caption).foregroundStyle(.secondary)
         } else {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: min(2, windows.count))
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
@@ -152,10 +153,11 @@ private struct SidebarUsageMeters: View {
 
     private func meter(_ window: SidebarUsageWindow) -> some View {
         let number = precision.number(window.value.remaining)
-        let summary = window.value.remaining == nil ? "额度待更新" : "剩余百分之\(number)"
+        let summary = window.value.remaining == nil ? L("额度待更新", "Quota pending") : L("剩余百分之\(number)", "\(number) percent left")
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(window.label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(window.displayLabel).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 3)
                 Text(number)
                     .font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
@@ -168,24 +170,28 @@ private struct SidebarUsageMeters: View {
                     }
             }.frame(height: 5).accessibilityHidden(true)
             if showReset, let reset = window.reset, reset.isFinite, reset > Date().timeIntervalSince1970 {
+                let resetLabel = L("后重置", "Resets in")
                 HStack(spacing: 3) {
                     Image(systemName: "clock").font(.system(size: 9))
+                    if PulseL10n.english { Text(resetLabel).fixedSize() }
                     Text(Date(timeIntervalSince1970: reset), style: .relative)
-                    Text("后重置")
-                }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                    if !PulseL10n.english { Text(resetLabel) }
+                }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(PulseL10n.english ? 2 : 1)
+                    .minimumScaleFactor(0.85)
             }
             if showConsumption, let rate = window.burnRate, rate.isFinite {
-                Text(String(format: "每小时消耗 %.1f 百分点", rate)).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(String(format: L("每小时消耗 %.1f 百分点", "%.1f pp/hr"), rate)).font(.system(size: 10)).foregroundStyle(.secondary)
+                    .accessibilityLabel(String(format: L("每小时消耗 %.1f 百分点", "%.1f percentage points per hour"), rate))
                 if let hours = window.hoursLeft, hours.isFinite {
-                    Text(String(format: "预计可用 %.1f 小时", hours)).font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(String(format: L("预计可用 %.1f 小时", "Est. %.1f hr left"), hours)).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
         }
         .padding(.vertical,9).padding(.horizontal,10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(tint.opacity(0.065),in:RoundedRectangle(cornerRadius:10))
-        .help(window.label + " · " + summary)
-        .accessibilityElement(children: .contain).accessibilityLabel(window.label + " · " + summary)
+        .help(window.displayLabel + " · " + summary)
+        .accessibilityElement(children: .contain).accessibilityLabel(window.displayLabel + " · " + summary)
     }
 }
 
@@ -198,7 +204,7 @@ private struct SidebarWindowTrends:View {
         let ordered=windows.sorted(by:SidebarUsageWindow.shortFirst)
         VStack(alignment:.leading,spacing:12) {
             if ordered.isEmpty {
-                Text("等待额度数据").font(.caption).foregroundStyle(.secondary)
+                Text(L("等待额度数据", "Waiting for quota")).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(ordered) { window in
                 if window.id != ordered.first?.id {Divider().opacity(0.34)}
@@ -216,31 +222,32 @@ private struct SidebarWindowTrends:View {
                         .foregroundStyle(window.value.remaining == nil ? Color.secondary : tint)
                 }.frame(width:64,height:64)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(window.label).accessibilityValue(window.value.summary(precision))
+                    .accessibilityLabel(window.displayLabel).accessibilityValue(window.value.summary(precision))
                 VStack(alignment:.leading,spacing:5) {
-                    Text(window.label).font(.system(size:14,weight:.semibold))
+                    Text(window.displayLabel).font(.system(size:14,weight:.semibold))
                     if let rate=window.burnRate,rate.isFinite {
-                        Text(String(format:"消耗 %.1f 百分点／小时",rate))
+                        Text(String(format:L("消耗 %.1f 百分点／小时", "Usage rate · %.1f pp/hr"),rate))
                             .font(.system(size:11,weight:.medium)).monospacedDigit()
+                            .accessibilityLabel(String(format: L("每小时消耗 %.1f 百分点", "%.1f percentage points per hour"), rate))
                     } else {
-                        Text("消耗速度采样中").font(.system(size:11)).foregroundStyle(.secondary)
+                        Text(L("消耗速度采样中", "Measuring usage rate")).font(.system(size:11)).foregroundStyle(.secondary)
                     }
                     if let deadline=window.reset,deadline.isFinite,deadline>Date().timeIntervalSince1970 {
                         HStack(spacing:4) {
-                            Text("重置")
+                            Text(L("重置", "Resets in"))
                             Text(Date(timeIntervalSince1970:deadline),style:.relative)
                         }.font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1)
                     } else {
-                        Text("重置时间待更新").font(.system(size:11)).foregroundStyle(.secondary)
+                        Text(L("重置时间待更新", "Reset time pending")).font(.system(size:11)).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
             if window.history.count>=2 {
                 Sparkline(points:window.history,tint:tint).frame(height:32)
-                    .accessibilityLabel(window.label + "近一小时额度趋势")
-                Text("近一小时额度").font(.system(size:10)).foregroundStyle(.secondary)
+                    .accessibilityLabel(window.displayLabel + L("近一小时额度趋势", " quota over the last hour"))
+                Text(L("近一小时额度", "Quota · Last hour")).font(.system(size:10)).foregroundStyle(.secondary)
             } else {
-                Text("等待趋势采样").font(.system(size:10)).foregroundStyle(.secondary)
+                Text(L("等待趋势采样", "Waiting for more samples")).font(.system(size:10)).foregroundStyle(.secondary)
             }
         }
     }
@@ -262,15 +269,15 @@ private struct SidebarQuotaHeading: View {
                 let date = Date(timeIntervalSince1970: sampledAt)
                 HStack(spacing: 2) {
                     if Date().timeIntervalSince(date) < 60 {
-                        Text("刚刚更新")
+                        Text(L("刚刚更新", "Just updated"))
                     } else {
                         Text(date, style: .relative)
-                        Text("前更新")
+                        Text(L("前更新", "ago"))
                     }
                 }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
-                    .accessibilityLabel("上次采样于 \(workbenchDate(sampledAt))")
+                    .accessibilityLabel(L("上次采样于 \(workbenchDate(sampledAt))", "Last sample \(workbenchDate(sampledAt))"))
             } else {
-                Text("待更新").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(L("待更新", "Pending")).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
     }
@@ -297,11 +304,11 @@ private struct SidebarCodexQuotas: View {
                             Text("Credit \(credits.display(fresh: true, compact: true))").monospacedDigit()
                         }
                         if content.shows(.reset), let vouchers = snapshot.resetCredits, vouchers >= 0 {
-                            Label("重置券 \(vouchers)", systemImage: "ticket").monospacedDigit()
+                            Label(L("重置券 \(vouchers)", "Resets left · \(vouchers)"), systemImage: "ticket").monospacedDigit()
                         }
                     }.font(.system(size: 10)).foregroundStyle(.secondary)
                 } else if running, let error = snapshot.quotaError, !error.isEmpty {
-                    Text(error).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(PulseL10n.message(error)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 let others = Dictionary(grouping: snapshot.windows.filter { $0.bucket != "codex" }, by: \.bucket)
                 ForEach(others.keys.sorted(), id: \.self) { key in
@@ -327,21 +334,21 @@ private struct SidebarSessions: View {
         let tasks = Array(WorkbenchTasks.filtered(snapshot.tasks).prefix(limit))
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(plain ? "会话":"Codex 最近会话").font(.system(size:12,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Text(plain ? L("会话", "Sessions"):L("Codex 最近会话", "Recent Codex sessions")).font(.system(size:12,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if running, snapshot.taskError == nil, snapshot.activeCount > 0 {
-                    Text("\(snapshot.activeCount) 个运行中").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(L("\(snapshot.activeCount) 个运行中", "\(snapshot.activeCount) running")).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
             if let error = snapshot.taskError, running {
-                Text(error).font(.caption).foregroundStyle(.secondary)
+                Text(PulseL10n.message(error)).font(.caption).foregroundStyle(.secondary)
             } else if tasks.isEmpty {
-                Text("暂无最近会话").font(.caption).foregroundStyle(.secondary)
+                Text(L("暂无最近会话", "No recent sessions")).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(tasks) { task in
                 if let open, WorkbenchTasks.taskURL(for: task) != nil {
                     Button { open(task) } label: { row(task) }
-                        .buttonStyle(.plain).help("在 Codex 中打开会话")
+                        .buttonStyle(.plain).help(L("在 Codex 中打开会话", "Open session in Codex"))
                 } else {
                     row(task)
                 }
@@ -353,7 +360,7 @@ private struct SidebarSessions: View {
         HStack(spacing: 7) {
             Circle().fill(task.color).frame(width: 5, height: 5)
             VStack(alignment: .leading, spacing: 3) {
-                Text(task.title.isEmpty ? "未命名会话" : task.title).font(.system(size:plain ? 12:11,weight:.medium)).lineLimit(1)
+                Text(task.title.isEmpty ? L("未命名会话", "Untitled session") : task.title).font(.system(size:plain ? 12:11,weight:.medium)).lineLimit(1)
                 HStack(spacing: 5) {
                     Text(task.label)
                     if task.at > 0 { Text(Date(timeIntervalSince1970: task.at), style: .relative) }
@@ -421,22 +428,22 @@ struct SidebarProviderPreview: View {
                 Label("Codex",systemImage:SidebarQuotaSource.codex.symbol)
                     .font(.system(size:16,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength:6)
-                if account?.maskedEmail != nil {Text("当前账号").font(.caption).foregroundStyle(.secondary)}
+                if account?.maskedEmail != nil {Text(L("当前账号", "Current account")).font(.caption).foregroundStyle(.secondary)}
             }
             VStack(alignment:.leading,spacing:4) {
                 HStack {
-                    Text(account?.maskedEmail ?? "当前账号").font(.system(size:12,weight:.medium)).lineLimit(1)
+                    Text(account?.maskedEmail ?? L("当前账号", "Current account")).font(.system(size:12,weight:.medium)).lineLimit(1)
                     Spacer(minLength:6)
                     if let plan=account?.plan {Text(plan).font(.system(size:11)).foregroundStyle(.secondary)}
                 }
                 if codexFresh && snapshot.quotaAt>0 {
                     let date=Date(timeIntervalSince1970:snapshot.quotaAt)
                     HStack(spacing:3) {
-                        if Date().timeIntervalSince(date)<60 {Text("刚刚更新")}
-                        else {Text(date,style:.relative);Text("前更新")}
+                        if Date().timeIntervalSince(date)<60 {Text(L("刚刚更新", "Just updated"))}
+                        else {Text(date,style:.relative);Text(L("前更新", "ago"))}
                     }.font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(running ? "等待额度同步":"监控已暂停").font(.caption).foregroundStyle(.secondary)
+                    Text(running ? L("等待额度同步", "Waiting for quota"):L("监控已暂停", "Monitoring paused")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             SidebarWindowTrends(windows:snapshot.mainWindows.map{SidebarUsageWindow($0,fresh:codexFresh)},tint:outer)
@@ -449,10 +456,10 @@ struct SidebarProviderPreview: View {
             .filter { $0.isFinite && $0>Date().timeIntervalSince1970 }.min()
         if let count=snapshot.resetCredits,count>=0 {
             HStack {
-                Label("重置券 \(count) 次",systemImage:"ticket").monospacedDigit()
+                Label(L("重置券 \(count) 次", "Resets left · \(count)"),systemImage:"ticket").monospacedDigit()
                 Spacer(minLength:4)
                 if count>0,let firstExpiry {
-                    Text("最早到期")
+                    Text(L("最早到期", "Next expiry in"))
                     Text(Date(timeIntervalSince1970:firstExpiry),style:.relative)
                 }
             }.font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1)
@@ -474,7 +481,7 @@ struct SidebarProviderPreview: View {
             if let group = antigravity?.groups.first(where: { $0.id == source.id }) {
                 SidebarWindowTrends(windows:group.windows.map{SidebarUsageWindow($0,fresh:fresh)},tint:tint)
             } else {
-                Text(running ? antigravity?.error ?? "等待 Antigravity 同步" : "监控已暂停")
+                Text(running ? antigravity?.error.map(PulseL10n.message) ?? L("等待 Antigravity 同步", "Waiting for Antigravity") : L("监控已暂停", "Monitoring paused"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -486,13 +493,13 @@ struct SidebarProviderPreview: View {
             ForEach([SidebarTokenPeriod.today, .month]) { period in
                 let amount = running && !snapshot.usageStale ? totals.tokens(for: period) : nil
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(period.title + " Token").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(L(period.title + " Token", "Tokens · " + period.title)).font(.system(size: 10)).foregroundStyle(.secondary)
                     Text(amount.map { PulseUsageFormat.compact(Double($0)) } ?? "—")
                         .font(.system(size: 16, weight: .semibold, design: .rounded)).monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8).background(outer.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                .help(period == .month ? "本月已上报 \(totals.monthReportedDays)/\(totals.monthElapsedDays) 天" : "Codex 账号今日用量")
+                .help(period == .month ? L("本月已上报 \(totals.monthReportedDays)/\(totals.monthElapsedDays) 天", "\(totals.monthReportedDays) of \(totals.monthElapsedDays) days reported this month") : L("Codex 账号今日用量", "Today’s Codex account usage"))
             }
         }
     }
@@ -515,16 +522,19 @@ struct SidebarDetailContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 9) {
-                Label("用量总览", systemImage: "chart.bar.xaxis").font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1).accessibilityAddTraits(.isHeader)
+            HStack(spacing: PulseL10n.english ? 5 : 9) {
+                ViewThatFits(in: .horizontal) {
+                    Label(L("用量总览", "Usage"), systemImage: "chart.bar.xaxis").fixedSize()
+                    Text(L("用量总览", "Usage")).fixedSize()
+                    Image(systemName: "chart.bar.xaxis").accessibilityLabel(L("用量总览", "Usage"))
+                }.font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 1)
-                Picker("用量周期", selection: $period) {
+                Picker(L("用量周期", "Usage period"), selection: $period) {
                     ForEach(SidebarTokenPeriod.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
-                    .accessibilityLabel("用量周期")
+                    .accessibilityLabel(L("用量周期", "Usage period"))
                 Button(action: close) { Image(systemName: "xmark").frame(width: 20, height: 22) }
-                    .buttonStyle(.plain).help("收起（Esc）").accessibilityLabel("收起用量总览")
+                    .buttonStyle(.plain).help(L("收起（Esc）", "Close (Esc)")).accessibilityLabel(L("收起用量总览", "Close usage overview"))
             }
             ScrollViewReader { scroll in
                 ScrollView {
@@ -536,9 +546,9 @@ struct SidebarDetailContent: View {
                         }
                         if content.shows(.summary) {
                             HStack {
-                                Text("\(snapshot.activeCount) 个任务运行中")
+                                Text(L("\(snapshot.activeCount) 个任务运行中", "\(snapshot.activeCount) running"))
                                 Spacer()
-                                Text("今日结束 \(snapshot.completedToday)")
+                                Text(L("今日结束 \(snapshot.completedToday)", "Ended today · \(snapshot.completedToday)"))
                             }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         }
                         if content.shows(.tasks) {
@@ -547,7 +557,7 @@ struct SidebarDetailContent: View {
                         }
                         if content.shows(.trend) {
                             VStack(alignment: .leading, spacing: 7) {
-                                Text("Codex 额度趋势").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                Text(L("Codex 额度趋势", "Codex quota trend")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                 Sparkline(points: snapshot.primary?.history ?? []).frame(height: 44)
                             }
                         }
@@ -568,15 +578,15 @@ struct SidebarDetailContent: View {
         let partial = period == .month && value != nil && totals.monthReportedDays < totals.monthElapsedDays
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Codex · \(period.title) Token").font(.system(size: 11, weight: .medium))
+                Text(L("Codex · \(period.title) Token", "Codex tokens · \(period.title)")).font(.system(size: 11, weight: .medium))
                 Spacer(minLength: 6)
-                if !running || snapshot.usageStale { Text("用量待更新").font(.system(size: 10)) }
+                if !running || snapshot.usageStale { Text(L("用量待更新", "Usage pending")).font(.system(size: 10)) }
             }.foregroundStyle(.secondary)
-            Text(value.map { $0.formatted(.number) } ?? "—")
+            Text(value.map { $0.formatted(.number.locale(PulseL10n.locale)) } ?? "—")
                 .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.55)
             if partial {
-                Text("已上报 \(totals.monthReportedDays)/\(totals.monthElapsedDays) 天")
+                Text(L("已上报 \(totals.monthReportedDays)/\(totals.monthElapsedDays) 天", "Days reported · \(totals.monthReportedDays)/\(totals.monthElapsedDays)"))
                     .font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
@@ -600,7 +610,7 @@ struct SidebarDetailContent: View {
                     }
                 }
             } else {
-                Text(running ? sample?.error ?? "等待 Antigravity 同步" : "监控已暂停")
+                Text(running ? sample?.error.map(PulseL10n.message) ?? L("等待 Antigravity 同步", "Waiting for Antigravity") : L("监控已暂停", "Monitoring paused"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -609,14 +619,14 @@ struct SidebarDetailContent: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Button(action: openWorkbench) {
-                Label("额度工作台", systemImage: "arrow.up.left.and.arrow.down.right")
+                Label(L("额度工作台", "Quota & Usage"), systemImage: "arrow.up.left.and.arrow.down.right")
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(outer.opacity(0.10), in: Capsule())
             }.buttonStyle(.plain).fixedSize()
             Spacer(minLength: 0)
             Button(action: openSettings) {
                 Image(systemName: "slider.horizontal.3").frame(width: 25, height: 24)
-            }.buttonStyle(.plain).help("侧边栏与玻璃设置").accessibilityLabel("侧边栏与玻璃设置")
+            }.buttonStyle(.plain).help(L("侧边栏与玻璃设置", "Sidebar and glass settings")).accessibilityLabel(L("侧边栏与玻璃设置", "Sidebar and glass settings"))
         }.font(.system(size: 11, weight: .medium))
     }
 }

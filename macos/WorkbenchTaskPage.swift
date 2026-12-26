@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 extension PulseTask {
-    var workbenchTitle: String { title.isEmpty ? "未命名任务" : title }
+    var workbenchTitle: String { title.isEmpty ? L("未命名任务", "Untitled task") : title }
     var workbenchSymbol: String {
         switch status {
         case "active": return "waveform.path.ecg"
@@ -29,14 +29,14 @@ struct WorkbenchTaskFreshness: View {
     var running = true
     var body: some View {
         if !running {
-            WorkbenchNotice(message: snapshot.tasks.isEmpty ? "监控已暂停。" : "监控已暂停，以下是上次记录。", symbol: "pause.circle")
+            WorkbenchNotice(message: snapshot.tasks.isEmpty ? L("监控已暂停。", "Monitoring paused.") : L("监控已暂停，以下是上次记录。", "Monitoring paused. Showing the last recorded tasks."), symbol: "pause.circle")
         } else if let error = snapshot.taskError {
-            WorkbenchNotice(message: "任务更新失败。\(error)" + (snapshot.tasks.isEmpty ? "" : " 以下是上次记录。"),
+            WorkbenchNotice(message: L("任务更新失败。\(error)", "Could not refresh tasks. \(PulseL10n.message(error))") + (snapshot.tasks.isEmpty ? "" : L(" 以下是上次记录。", " Showing the last recorded tasks.")),
                             symbol: "exclamationmark.triangle")
         } else if snapshot.generatedAt <= 0 {
-            WorkbenchNotice(message: "等待首次任务采样。", symbol: "clock")
+            WorkbenchNotice(message: L("等待首次任务采样。", "Waiting for the first task sample."), symbol: "clock")
         } else if snapshot.taskSampleStale {
-            WorkbenchNotice(message: snapshot.tasks.isEmpty ? "任务数据待更新。" : "任务数据待更新，以下是上次记录。", symbol: "clock")
+            WorkbenchNotice(message: snapshot.tasks.isEmpty ? L("任务数据待更新。", "Task data is out of date.") : L("任务数据待更新，以下是上次记录。", "Task data is out of date. Showing the last recorded tasks."), symbol: "clock")
         }
     }
 }
@@ -55,11 +55,11 @@ struct WorkbenchTaskPage: View {
         GeometryReader { geometry in
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    WorkbenchHeader(title: "任务", info: "显示本机最近 30 个未归档会话。异步提问的会话可以同时处于运行中和等待回答。轮次结束仅表示本次回复结束。")
-                    Picker("展示方式", selection: $browser.comparing) {
-                        Text("会话列表").tag(false)
-                        Text("用量对比").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("任务展示方式")
+                    WorkbenchHeader(title: L("任务", "Tasks"), info: L("显示本机最近 30 个未归档会话。异步提问的会话可以同时处于运行中和等待回答。轮次结束仅表示本次回复结束。", "This list shows the 30 most recent unarchived sessions on this Mac. A running session can also be waiting for your input. A turn ends when the current reply finishes."))
+                    Picker(L("展示方式", "View"), selection: $browser.comparing) {
+                        Text(L("会话列表", "Sessions")).tag(false)
+                        Text(L("用量对比", "Compare usage")).tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel(L("任务展示方式", "Task view"))
                 }
                 WorkbenchTaskFreshness(snapshot: model.snapshot, running: model.running)
                 HStack(alignment: .top, spacing: 16) {
@@ -68,8 +68,8 @@ struct WorkbenchTaskPage: View {
                         Divider()
                         if browser.comparing {
                             HStack(spacing: 4) {
-                                Text("会话累计 Token").font(.callout.weight(.medium))
-                                PulseInfo(title: "用量对比", message: "所有条形共用零起点和同一最大值。未提供用量的会话不参与比较。")
+                                Text(L("会话累计 Token", "Session tokens")).font(.callout.weight(.medium))
+                                PulseInfo(title: L("用量对比", "Compare usage"), message: L("所有条形共用零起点和同一最大值。未提供用量的会话不参与比较。", "Bars start at zero and share the same maximum. Only sessions with reported usage are compared."))
                             }.padding(.horizontal, 16).padding(.top, 6)
                         }
                         if visible.isEmpty {
@@ -79,11 +79,11 @@ struct WorkbenchTaskPage: View {
                         }
                         Divider()
                         HStack {
-                            Text(model.snapshot.hasWorkbenchTaskSample ? "\(visible.count) 个会话" : "等待任务数据")
+                            Text(model.snapshot.hasWorkbenchTaskSample ? L("\(visible.count) 个会话", "\(visible.count) \(visible.count == 1 ? "session" : "sessions")") : L("等待任务数据", "Waiting for tasks"))
                             Spacer()
                             if browser.comparing {
-                                Text("\(comparison.knownCount) 项可比较")
-                                if comparison.missingCount > 0 { Text("· \(comparison.missingCount) 项未提供") }
+                                Text(L("\(comparison.knownCount) 项可比较", "\(comparison.knownCount) comparable"))
+                                if comparison.missingCount > 0 { Text(L("· \(comparison.missingCount) 项未提供", "· \(comparison.missingCount) unavailable")) }
                             }
                         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
                     }.workbenchCard(inset: 0)
@@ -116,14 +116,14 @@ struct WorkbenchTaskPage: View {
                 HStack(spacing: 7) {
                     Button { searching = true } label: { Image(systemName: "magnifyingglass") }
                         .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("f", modifiers: .command)
-                        .help("搜索任务 (⌘F)").accessibilityLabel("搜索任务")
-                    TextField("搜索名称或会话 ID", text: $browser.query)
-                        .textFieldStyle(.plain).focused($searching).accessibilityLabel("搜索名称或会话 ID")
+                        .help(L("搜索任务 (⌘F)", "Search tasks (⌘F)")).accessibilityLabel(L("搜索任务", "Search tasks"))
+                    TextField(L("搜索名称或会话 ID", "Search name or session ID"), text: $browser.query)
+                        .textFieldStyle(.plain).focused($searching).accessibilityLabel(L("搜索名称或会话 ID", "Search name or session ID"))
                         .onSubmit { if !tasks.isEmpty { listFocused = true } }
                         .onExitCommand { if !browser.query.isEmpty { browser.clearSearch() } else { searching = false } }
                     if !browser.query.isEmpty {
                         Button { browser.query = ""; searching = true } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除任务搜索")
+                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("清除任务搜索", "Clear task search"))
                     }
                 }.padding(.horizontal, 9).frame(height: 32)
                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
@@ -132,32 +132,33 @@ struct WorkbenchTaskPage: View {
                             .allowsHitTesting(false)
                     }
                 Menu {
-                    Picker("任务排序", selection: $browser.order) {
+                    Picker(L("任务排序", "Sort tasks"), selection: $browser.order) {
                         ForEach(TaskSortOrder.allCases) { Text($0.title).tag($0) }
                     }
-                } label: { Label("排序", systemImage: "arrow.up.arrow.down") }
-                    .menuStyle(.borderlessButton).fixedSize().help("排序 · \(browser.order.title)")
-                    .accessibilityLabel("任务排序，\(browser.order.title)")
+                } label: { Label(L("排序", "Sort"), systemImage: "arrow.up.arrow.down") }
+                    .menuStyle(.borderlessButton).fixedSize().help(L("排序 · \(browser.order.title)", "Sort · \(browser.order.title)"))
+                    .accessibilityLabel(L("任务排序，\(browser.order.title)", "Sort tasks by \(browser.order.title)"))
             }
-            Picker("任务状态", selection: $browser.filter) {
+            Picker(L("任务状态", "Task status"), selection: $browser.filter) {
                 ForEach(TaskStatusFilter.allCases) { filter in
-                    Text(model.snapshot.hasWorkbenchTaskSample ? "\(filter.title) \(counts[filter] ?? 0)" : filter.title).tag(filter)
+                    Text(model.snapshot.hasWorkbenchTaskSample ? "\(filter.compactTitle) \(counts[filter] ?? 0)" : filter.compactTitle)
+                        .tag(filter)
                 }
-            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("任务状态")
+            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel(L("任务状态", "Task status"))
         }
     }
 
     private var emptyQueue: some View {
         VStack(spacing: 0) {
             if !model.snapshot.hasWorkbenchTaskSample {
-                Label("等待会话数据", systemImage: "clock").foregroundStyle(.secondary)
+                Label(L("等待会话数据", "Waiting for sessions"), systemImage: "clock").foregroundStyle(.secondary)
             } else {
-                WorkbenchEmptyState(title: model.snapshot.tasks.isEmpty ? "还没有任务记录" : "没有匹配的会话",
-                                detail: model.snapshot.tasks.isEmpty ? "在 Codex 开始一个会话后可在这里查看。" : "可以更换关键词或状态。",
+                WorkbenchEmptyState(title: model.snapshot.tasks.isEmpty ? L("还没有任务记录", "No tasks yet") : L("没有匹配的会话", "No matching sessions"),
+                                detail: model.snapshot.tasks.isEmpty ? L("在 Codex 开始一个会话后可在这里查看。", "Start a Codex session to see it here.") : L("可以更换关键词或状态。", "Try another search term or status."),
                                 symbol: model.snapshot.tasks.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
             }
             if !browser.query.isEmpty || browser.filter != .all {
-                Button("清除筛选") { browser.query = ""; browser.filter = .all }
+                Button(L("清除筛选", "Clear filters")) { browser.query = ""; browser.filter = .all }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -173,8 +174,8 @@ struct WorkbenchTaskPage: View {
             }.listStyle(.plain).scrollContentBackground(.hidden).focused($listFocused)
                 .contextMenu(forSelectionType: String.self) { selection in
                     if let id = selection.first, let task = visible.first(where: { $0.id == id }) {
-                        Button("在 Codex 中打开") { model.openTask(task) }.disabled(WorkbenchTasks.taskURL(for: task) == nil)
-                        Button("复制会话 ID") { copyTaskID(task) }
+                        Button(L("在 Codex 中打开", "Open in Codex")) { model.openTask(task) }.disabled(WorkbenchTasks.taskURL(for: task) == nil)
+                        Button(L("复制会话 ID", "Copy session ID")) { copyTaskID(task) }
                     }
                 } primaryAction: { selection in
                     if let id = selection.first, let task = visible.first(where: { $0.id == id }),
@@ -202,7 +203,7 @@ struct WorkbenchTaskPage: View {
                         if let fraction = comparison.fraction(for: task) {
                             WorkbenchMeter(fraction: fraction)
                         } else { Spacer(minLength: 0) }
-                        Text(task.comparableTokens.map { $0.formatted() } ?? "未提供")
+                        Text(task.comparableTokens.map { $0.formatted() } ?? L("未提供", "Unavailable"))
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             .frame(minWidth: 74, alignment: .trailing)
                     }
@@ -210,13 +211,13 @@ struct WorkbenchTaskPage: View {
                     HStack(spacing: 7) {
                         Text(workbenchDate(task.at))
                         Text("·")
-                        Text(task.comparableTokens == nil ? "Token 未提供" : task.tokenLabel)
+                        Text(task.comparableTokens == nil ? L("Token 未提供", "Token count unavailable") : task.tokenLabel)
                     }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
         }.padding(.vertical, theme.compactRows ? 3 : 7).contentShape(Rectangle())
             .accessibilityElement(children: .combine)
-            .help(task.workbenchTitle + " · " + (task.comparableTokens.map { "\($0.formatted()) tokens" } ?? "Token 未提供"))
+            .help(task.workbenchTitle + " · " + (task.comparableTokens.map { "\($0.formatted()) tokens" } ?? L("Token 未提供", "Token count unavailable")))
     }
 }
 
@@ -237,42 +238,42 @@ private struct WorkbenchTaskInspector: View {
                 Label(task.label, systemImage: task.workbenchSymbol)
                     .font(.callout.weight(.semibold)).foregroundStyle(task.workbenchTint(accent: theme.accent))
                 if task.isRunning == true && task.status == "waiting_input" {
-                    Text("· 仍在运行").font(.caption).foregroundStyle(.secondary)
+                    Text(L("· 仍在运行", "· Still running")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Text(task.workbenchTitle).font(.title2.weight(.semibold)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Label(workbenchDate(task.at, includeYear: true), systemImage: "clock")
-                .font(.caption).foregroundStyle(.secondary).accessibilityLabel("最近活动 \(workbenchDate(task.at, includeYear: true))")
+                .font(.caption).foregroundStyle(.secondary).accessibilityLabel(L("最近活动 \(workbenchDate(task.at, includeYear: true))", "Last activity \(workbenchDate(task.at, includeYear: true))"))
             Button(action: open) {
-                Label("在 Codex 中打开", systemImage: "arrow.up.right.square").frame(maxWidth: .infinity)
+                Label(L("在 Codex 中打开", "Open in Codex"), systemImage: "arrow.up.right.square").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).controlSize(.large).disabled(WorkbenchTasks.taskURL(for: task) == nil)
-                .keyboardShortcut("o", modifiers: .command).help("在 Codex 中打开  ⌘O")
+                .keyboardShortcut("o", modifiers: .command).help(L("在 Codex 中打开  ⌘O", "Open in Codex  ⌘O"))
             if WorkbenchTasks.taskURL(for: task) == nil {
-                Text("会话缺少可打开的标识。").font(.caption).foregroundStyle(.secondary)
+                Text(L("会话缺少可打开的标识。", "This session has no valid ID.")).font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 3) {
-                    Text("累计 Token").font(.callout).foregroundStyle(.secondary)
-                    PulseInfo(title: "会话用量", message: "累计用量包含输入和输出。缓存输入属于输入的一部分。服务未提供单个会话的 Credit 消耗。")
+                    Text(L("累计 Token", "Total tokens")).font(.callout).foregroundStyle(.secondary)
+                    PulseInfo(title: L("会话用量", "Session usage"), message: L("累计用量包含输入和输出。缓存输入属于输入的一部分。服务未提供单个会话的 Credit 消耗。", "The total includes input and output tokens. Cached input is a subset of input. The service does not report credits spent per session."))
                 }
-                Text(task.comparableTokens.map { $0.formatted() } ?? "未提供")
+                Text(task.comparableTokens.map { $0.formatted() } ?? L("未提供", "Unavailable"))
                     .font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.55).textSelection(.enabled)
             }
             VStack(spacing: 10) {
-                tokenLine("输入", value: task.inputTokens)
-                tokenLine("其中缓存输入", value: task.cachedInputTokens).padding(.leading, 12)
-                tokenLine("输出", value: task.outputTokens)
+                tokenLine(L("输入", "Input"), value: task.inputTokens)
+                tokenLine(L("其中缓存输入", "Cached input"), value: task.cachedInputTokens).padding(.leading, 12)
+                tokenLine(L("输出", "Output"), value: task.outputTokens)
             }
             Divider()
-            DisclosureGroup("会话 ID", isExpanded: $showingID) {
+            DisclosureGroup(L("会话 ID", "Session ID"), isExpanded: $showingID) {
                 HStack(alignment: .top, spacing: 7) {
                     Text(task.id).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { copyTaskID(task) } label: { Image(systemName: "doc.on.doc") }
-                        .help("复制会话 ID").accessibilityLabel("复制会话 ID")
+                        .help(L("复制会话 ID", "Copy session ID")).accessibilityLabel(L("复制会话 ID", "Copy session ID"))
                 }.padding(.top, 6)
             }.font(.callout)
         }.workbenchCard()
@@ -282,7 +283,7 @@ private struct WorkbenchTaskInspector: View {
         HStack {
             Text(title).foregroundStyle(.secondary)
             Spacer()
-            Text(value.flatMap { $0 >= 0 ? $0.formatted() : nil } ?? "未提供").monospacedDigit().textSelection(.enabled)
+            Text(value.flatMap { $0 >= 0 ? $0.formatted() : nil } ?? L("未提供", "Unavailable")).monospacedDigit().textSelection(.enabled)
         }.font(.callout)
     }
 }

@@ -6,6 +6,9 @@ struct InputSignature: Codable {
     let cdhash: String
     let requirement: String
     let team: String
+    // Existing continuity reports use this exact value for ad-hoc signatures.
+    private static let unsignedTeam = "ad-hoc / 无 Team ID"
+    var displayTeam: String { team == Self.unsignedTeam ? L(Self.unsignedTeam, "Ad hoc / No Team ID") : team }
 
     static func current() -> InputSignature? {
         var code: SecCode?
@@ -21,7 +24,7 @@ struct InputSignature: Codable {
         var description: CFString?
         guard SecRequirementCopyString(requirement as! SecRequirement, [], &description) == errSecSuccess,
               let description else { return nil }
-        return InputSignature(identifier:identifier,cdhash:hash.map{String(format:"%02x",$0)}.joined(),requirement:description as String,team:values[kSecCodeInfoTeamIdentifier as String] as? String ?? "ad-hoc / 无 Team ID")
+        return InputSignature(identifier:identifier,cdhash:hash.map{String(format:"%02x",$0)}.joined(),requirement:description as String,team:values[kSecCodeInfoTeamIdentifier as String] as? String ?? unsignedTeam)
     }
     // Test the running code against the old DR. CDHash changes alone do not imply identity changes.
     static func continuity(with previous:InputSignature?) -> String {

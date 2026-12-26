@@ -6,6 +6,9 @@ import Foundation
         precondition(snapshot.activeCount==1,"the widget must count a still-running asynchronous question")
         precondition(snapshot.tasks[0].label=="等待回答")
         precondition(snapshot.tasks[1].label=="等待授权")
+        PulseL10n.use(.english)
+        precondition(snapshot.tasks[0].label=="Needs input" && snapshot.tasks[1].label=="Needs approval")
+        precondition(snapshot.tasks[0].title=="Question" && snapshot.activeCount==1)
         print("PASS: widget running count and pending-action labels")
     }
 }

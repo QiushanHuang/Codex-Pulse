@@ -206,6 +206,14 @@ enum SidebarHoverSurface { case handle, detail, preview }
         (detailPanel?.contentView as? DesktopGlassView)?.configure(
             freestanding ? nil:preferences.glassAppearance,radius:DesktopGlassAppearance.cardRadius)
     }
+    private var handleTitle: String { L("Codex Pulse 侧边入口", "Codex Pulse Sidebar") }
+    private var detailTitle: String { L("Codex Pulse 侧边详情", "Codex Pulse Sidebar Details") }
+    private var previewTitle: String { L("Codex Pulse 来源详情", "Codex Pulse Source Details") }
+    fileprivate func refreshPanelTitles() {
+        handlePanel?.title = handleTitle
+        detailPanel?.title = detailTitle
+        hoverDetailPanel?.title = previewTitle
+    }
     private func panel(title:String,keyboard:Bool)->SidebarPanel {
         var mask:NSWindow.StyleMask=[.borderless,.nonactivatingPanel]
         if keyboard {mask.insert(.resizable)}
@@ -220,8 +228,8 @@ enum SidebarHoverSurface { case handle, detail, preview }
     }
     private func createPanels() {
         guard let model else{return}
-        let handle=panel(title:"Codex Pulse 侧边入口",keyboard:false)
-        let detail=panel(title:"Codex Pulse 侧边详情",keyboard:true)
+        let handle=panel(title:handleTitle,keyboard:false)
+        let detail=panel(title:detailTitle,keyboard:true)
         handle.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-handle")
         detail.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-detail")
         let handleContent=NSHostingView(rootView:SidebarHandleRoot(model:model,controller:self))
@@ -360,7 +368,7 @@ enum SidebarHoverSurface { case handle, detail, preview }
                 measuredPreviewHeight=nil
                 hoverSource=source
                 if hoverDetailPanel==nil,let model {
-                    let popup=panel(title:"Codex Pulse 来源详情",keyboard:false)
+                    let popup=panel(title:previewTitle,keyboard:false)
                     popup.identifier=NSUserInterfaceItemIdentifier("pulse-sidebar-provider")
                     let hosted=NSHostingView(rootView:SidebarProviderRoot(model:model,controller:self))
                     hosted.sizingOptions=[]
@@ -555,9 +563,9 @@ enum SidebarHoverSurface { case handle, detail, preview }
             result.identifier=NSUserInterfaceItemIdentifier(id)
             return result
         }
-        menu.addItem(item(overviewOpen ? "收起详情":"展开详情","sidebar.details"){[weak self] in self?.toggleDetails()})
+        menu.addItem(item(overviewOpen ? L("收起详情", "Hide Details"):L("展开详情", "Show Details"),"sidebar.details"){[weak self] in self?.toggleDetails()})
         menu.addItem(.separator())
-        let center=NSMenuItem(title:"便签环内显示",action:nil,keyEquivalent:"")
+        let center=NSMenuItem(title:L("便签环内显示", "Sticky Ring Content"),action:nil,keyEquivalent:"")
         center.identifier=NSUserInterfaceItemIdentifier("sidebar.center")
         let centerMenu=NSMenu()
         for choice in RingCenterContent.allCases {
@@ -566,7 +574,7 @@ enum SidebarHoverSurface { case handle, detail, preview }
             })
         }
         center.submenu=centerMenu;menu.addItem(center)
-        let layout=NSMenuItem(title:"单击展开",action:nil,keyEquivalent:"")
+        let layout=NSMenuItem(title:L("单击展开", "On click"),action:nil,keyEquivalent:"")
         let layoutMenu=NSMenu()
         for choice in SidebarLayout.allCases {
             layoutMenu.addItem(item(choice.title,"sidebar.layout."+choice.rawValue,selected:model.desktopPreferences.sidebarLayout==choice){[weak model] in
@@ -574,7 +582,7 @@ enum SidebarHoverSurface { case handle, detail, preview }
             })
         }
         layout.submenu=layoutMenu;menu.addItem(layout)
-        let precision = NSMenuItem(title: "额度小数位", action: nil, keyEquivalent: "")
+        let precision = NSMenuItem(title: L("额度小数位", "Quota decimals"), action: nil, keyEquivalent: "")
         precision.identifier = NSUserInterfaceItemIdentifier("sidebar.precision")
         let digits = NSMenu()
         for choice in QuotaPrecision.allCases {
@@ -586,8 +594,8 @@ enum SidebarHoverSurface { case handle, detail, preview }
         precision.submenu = digits
         menu.addItem(precision)
         let autoHide=model.desktopPreferences.sidebarAutoHide
-        menu.addItem(item("自动隐藏","sidebar.autoHide",selected:autoHide){[weak model] in model?.saveDesktopSettings(["sidebarAutoHide":!autoHide])})
-        let side=NSMenuItem(title:"停靠位置",action:nil,keyEquivalent:"")
+        menu.addItem(item(L("自动隐藏", "Auto-hide"),"sidebar.autoHide",selected:autoHide){[weak model] in model?.saveDesktopSettings(["sidebarAutoHide":!autoHide])})
+        let side=NSMenuItem(title:L("停靠位置", "Dock side"),action:nil,keyEquivalent:"")
         let sideMenu=NSMenu()
         for choice in SidebarSide.allCases {
             sideMenu.addItem(item(choice.title,"sidebar.side."+choice.rawValue,selected:model.desktopPreferences.sidebarSide==choice){[weak model] in
@@ -595,11 +603,11 @@ enum SidebarHoverSurface { case handle, detail, preview }
             })
         }
         side.submenu=sideMenu;menu.addItem(side)
-        let displayItem=NSMenuItem(title:"显示器",action:nil,keyEquivalent:"")
+        let displayItem=NSMenuItem(title:L("显示器", "Display"),action:nil,keyEquivalent:"")
         displayItem.identifier=NSUserInterfaceItemIdentifier("sidebar.displays")
         let displayMenu=NSMenu()
         let followsPrimary=menuScreenID == nil && model.desktopPreferences.sidebarFollowPrimary
-        displayMenu.addItem(item("跟随系统主屏幕","sidebar.display.primary",selected:followsPrimary){[weak self] in
+        displayMenu.addItem(item(L("跟随系统主屏幕", "Follow the main display"),"sidebar.display.primary",selected:followsPrimary){[weak self] in
             self?.followPrimary()
         })
         for (index,display) in displays.enumerated() {
@@ -607,17 +615,17 @@ enum SidebarHoverSurface { case handle, detail, preview }
         }
         displayItem.submenu=displayMenu;menu.addItem(displayItem)
         menu.addItem(.separator())
-        menu.addItem(item("便签与侧边栏设置…","sidebar.settings"){[weak self,weak model] in
+        menu.addItem(item(L("便签与侧边栏设置…", "Sticky & Sidebar Settings…"),"sidebar.settings"){[weak self,weak model] in
             self?.dismiss();model?.desktopTab = .sidebar;model?.settingsCategory = .desktop;model?.statusBar?.openWindow?("settings")
         })
-        menu.addItem(item("余额与重置券…","sidebar.reset"){[weak self,weak model] in
+        menu.addItem(item(L("余额与重置券…", "Balance & Reset Vouchers…"),"sidebar.reset"){[weak self,weak model] in
             self?.dismiss();model?.openQuota(.windows,revealReset:true);model?.statusBar?.openWindow?("dashboard")
         })
-        menu.addItem(item("打开工作台","sidebar.workbench"){[weak self,weak model] in
+        menu.addItem(item(L("打开工作台", "Open Workbench"),"sidebar.workbench"){[weak self,weak model] in
             self?.dismiss();model?.statusBar?.openWindow?("dashboard")
         })
         menu.addItem(.separator())
-        menu.addItem(item("关闭侧边栏","sidebar.close"){[weak model] in model?.saveDesktopSettings(["sidebarEnabled":false])})
+        menu.addItem(item(L("关闭侧边栏", "Turn Off Sidebar"),"sidebar.close"){[weak model] in model?.saveDesktopSettings(["sidebarEnabled":false])})
         return menu
     }
     func drag(by translation:CGFloat,ended:Bool) {
@@ -687,9 +695,10 @@ private struct SidebarHandleRoot:View {
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             .modifier(SidebarDockGlass(outline:SidebarRailOutline(side:model.desktopPreferences.sidebarSide,expanded:controller.railOpen)))
             .onHover {controller.hover($0,surface:.handle)}
+            .onChange(of: PulseL10n.english) { _, _ in controller.refreshPanelTitles() }
             .desktopAppearance(model.desktopPreferences, quota: .sidebar)
             .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
-            .environment(\.locale,Locale(identifier:"zh_CN"))
+            .environment(\.locale,PulseL10n.locale)
     }
 }
 
@@ -712,7 +721,7 @@ private struct SidebarProviderRoot:View {
         .onHover {controller.hover($0,surface:.preview)}
         .desktopAppearance(model.desktopPreferences, quota: .sidebar)
         .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
-        .environment(\.locale,Locale(identifier:"zh_CN"))
+        .environment(\.locale,PulseL10n.locale)
     }
 }
 
@@ -737,15 +746,15 @@ private struct SidebarDetailRoot:View {
             .onHover {controller.hover($0,surface:.detail)}
             .desktopAppearance(preferences, quota: .sidebar)
             .preferredColorScheme(preferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
-            .environment(\.locale,Locale(identifier:"zh_CN"))
+            .environment(\.locale,PulseL10n.locale)
     }
     private var quotaStatus:String? {
-        guard model.running else{return "监控已暂停"}
+        guard model.running else{return L("监控已暂停", "Monitoring paused")}
         if model.desktopPreferences.antigravityEnabled {
-            if let error=model.snapshot.antigravity?.error {return error}
-            if model.snapshot.antigravity?.isFresh != true {return "等待 Antigravity 额度同步"}
+            if let error=model.snapshot.antigravity?.error {return PulseL10n.message(error)}
+            if model.snapshot.antigravity?.isFresh != true {return L("等待 Antigravity 额度同步", "Waiting for Antigravity quota")}
         }
-        return model.snapshot.stale ? "等待 Codex 额度同步" : nil
+        return model.snapshot.stale ? L("等待 Codex 额度同步", "Waiting for Codex quota") : nil
     }
     private func openWorkbench() {
         controller.dismiss();model.statusBar?.openWindow?("dashboard")

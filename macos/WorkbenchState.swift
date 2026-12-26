@@ -7,12 +7,12 @@ enum WorkbenchRoute: String, CaseIterable, Identifiable {
     var shortcut: String { String((Self.allCases.firstIndex(of: self) ?? 0) + 1) }
     var title: String {
         switch self {
-        case .overview: return "总览"
-        case .tasks: return "任务"
-        case .quota: return "额度与用量"
-        case .devices: return "设备"
-        case .rules: return "联动规则"
-        case .studio: return "灯效工作室"
+        case .overview: return L("总览", "Overview")
+        case .tasks: return L("任务", "Tasks")
+        case .quota: return L("额度与用量", "Quota & Usage")
+        case .devices: return L("设备", "Devices")
+        case .rules: return L("联动规则", "Lighting Rules")
+        case .studio: return L("灯效工作室", "Lighting Studio")
         }
     }
     var symbol: String {
@@ -30,7 +30,7 @@ enum WorkbenchRoute: String, CaseIterable, Identifiable {
 enum PulseAppearance: String, CaseIterable, Identifiable, Codable {
     case system, light, dark
     var id: String { rawValue }
-    var title: String { self == .system ? "跟随系统" : self == .light ? "浅色" : "深色" }
+    var title: String { self == .system ? L("跟随系统", "Follow System") : self == .light ? L("浅色", "Light") : L("深色", "Dark") }
     var symbol: String { self == .system ? "desktopcomputer" : self == .light ? "sun.max" : "moon" }
     var preferredScheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
 }
@@ -38,7 +38,17 @@ enum PulseAppearance: String, CaseIterable, Identifiable, Codable {
 enum TaskStatusFilter: String, CaseIterable, Identifiable {
     case all, active, attention, completed
     var id: String { rawValue }
-    var title: String { self == .all ? "全部" : self == .active ? "运行中" : self == .attention ? "需要关注" : "轮次结束" }
+    var title: String {
+        switch self {
+        case .all: return L("全部", "All")
+        case .active: return L("运行中", "Running")
+        case .attention: return L("需要关注", "Needs attention")
+        case .completed: return L("轮次结束", "Turn ended")
+        }
+    }
+    var compactTitle: String {
+        self == .attention ? L("需要关注", "Attention") : title
+    }
 
     func matches(_ task: PulseTask) -> Bool {
         switch self {
@@ -55,9 +65,9 @@ enum TaskSortOrder:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {
         switch self {
-        case .activity:return "状态与最近活动"
-        case .tokensDescending:return "Token 从高到低"
-        case .tokensAscending:return "Token 从低到高"
+        case .activity:return L("状态与最近活动", "Status and activity")
+        case .tokensDescending:return L("Token 从高到低", "Most tokens")
+        case .tokensAscending:return L("Token 从低到高", "Fewest tokens")
         }
     }
 }
@@ -137,7 +147,15 @@ struct OverviewViewport {
 }
 
 enum OverviewOrder: String, CaseIterable, Identifiable {
+    // Preserve the original identifiers across live language switches.
     case priority = "状态优先", recent = "最近活动", tokens = "Token 从高到低"
+    var title: String {
+        switch self {
+        case .priority: return L(rawValue, "Status first")
+        case .recent: return L(rawValue, "Recent activity")
+        case .tokens: return L(rawValue, "Most tokens")
+        }
+    }
     var id: Self { self }
 }
 
@@ -218,6 +236,13 @@ struct WorkbenchTaskBrowser {
 
 enum WorkbenchQuotaSection: String, CaseIterable, Identifiable {
     case windows = "额度窗口", account = "账号 Token", history = "时段分析"
+    var title: String {
+        switch self {
+        case .windows: return L(rawValue, "Quota Windows")
+        case .account: return L(rawValue, "Account Tokens")
+        case .history: return L(rawValue, "History")
+        }
+    }
     var id: Self { self }
 }
 
@@ -245,10 +270,10 @@ struct KeyboardDevice: Codable, Identifiable, Equatable {
     var isVerified: Bool { support == "verified" }
     var supportLabel: String {
         if provider == "hidpp" {
-            if isVerified { return "键位已匹配" }
-            return support == "unverified" ? "等待键位检查" : "不支持此布局"
+            if isVerified { return L("键位已匹配", "Layout matched") }
+            return support == "unverified" ? L("等待键位检查", "Checking layout") : L("不支持此布局", "Unsupported layout")
         }
-        return isVerified ? "已验证支持" : support == "unverified" ? "尚未验证" : "不支持"
+        return isVerified ? L("已验证支持", "Verified") : support == "unverified" ? L("尚未验证", "Unverified") : L("不支持", "Unsupported")
     }
 }
 
@@ -260,7 +285,9 @@ struct DeviceInventory: Codable, Equatable {
     var selectedKey: String?
     var activeKey: String?
     var provider: String? = nil
-    static let empty = DeviceInventory(at: 0, status: "unavailable", message: "尚未发现设备", devices: [], selectedKey: nil, activeKey: nil)
+    static var empty: DeviceInventory {
+        DeviceInventory(at: 0, status: "unavailable", message: L("尚未发现设备", "No devices found"), devices: [], selectedKey: nil, activeKey: nil)
+    }
     func isStale(now: Double = Date().timeIntervalSince1970) -> Bool {
         !at.isFinite || at <= 0 || now < at || now - at > 30
     }
@@ -307,11 +334,11 @@ enum KeyboardSampleOutcome {
 
     var message: String {
         switch self {
-        case .released: return "键盘已确认归还灯光控制权。颜色请以键盘实际显示为准。"
-        case .refused: return "试灯未完成。请退出 G HUB 或其他灯控软件，唤醒键盘后重新查找。"
-        case .unconfirmed: return "无法确认灯光控制权已归还。请关闭再打开原键盘电源，唤醒后重新查找。"
-        case .unavailable: return "无法启动直连助手，请检查应用是否完整后重新查找。"
-        case .pending: return "仍有灯光控制或恢复记录。请先完成原键盘的恢复，再重新查找。"
+        case .released: return L("键盘已确认归还灯光控制权。颜色请以键盘实际显示为准。", "The keyboard confirmed that it has control of the lights again. Check the colors on the keyboard.")
+        case .refused: return L("试灯未完成。请退出 G HUB 或其他灯控软件，唤醒键盘后重新查找。", "The light test did not finish. Quit G HUB and other lighting apps, wake the keyboard and scan again.")
+        case .unconfirmed: return L("无法确认灯光控制权已归还。请关闭再打开原键盘电源，唤醒后重新查找。", "Pulse could not confirm that the keyboard regained control of the lights. Power the original keyboard off and back on, wake it and scan again.")
+        case .unavailable: return L("无法启动直连助手，请检查应用是否完整后重新查找。", "The direct connection helper could not start. Check the app installation and scan again.")
+        case .pending: return L("仍有灯光控制或恢复记录。请先完成原键盘的恢复，再重新查找。", "A lighting session or recovery is still pending. Restore the original keyboard before scanning again.")
         }
     }
 }

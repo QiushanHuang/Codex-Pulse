@@ -4,8 +4,8 @@ enum MenuBarIconStyle: String, CaseIterable {
     case waveform, waveformQuota
     var title: String {
         switch self {
-        case .waveform: return "原始波形"
-        case .waveformQuota: return "波形 + 额度半环"
+        case .waveform: return L("原始波形", "Waveform")
+        case .waveformQuota: return L("波形 + 额度半环", "Waveform + quota arc")
         }
     }
 }
@@ -15,10 +15,10 @@ enum MenuBarText: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .none: return "仅图标"
-        case .remaining: return "剩余额度"
-        case .activity: return "任务"
-        case .combined: return "额度与任务"
+        case .none: return L("仅图标", "Icon only")
+        case .remaining: return L("剩余额度", "Quota left")
+        case .activity: return L("任务", "Tasks")
+        case .combined: return L("额度与任务", "Both")
         }
     }
 
@@ -56,7 +56,7 @@ struct MenuBarQuota: Equatable {
         } else { fraction = nil }
     }
     var summary: String {
-        fraction.map { "Codex 剩余 \(Int(($0 * 100).rounded()))%" } ?? "额度待更新"
+        fraction.map { L("Codex 剩余 \(Int(($0 * 100).rounded()))%", "Codex · \(Int(($0 * 100).rounded()))% left") } ?? L("额度待更新", "Updating quota")
     }
 }
 

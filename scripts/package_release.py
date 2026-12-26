@@ -19,8 +19,8 @@ except ImportError:
     from signing_identity import available_identities, load_profile, select_signing_identity, ensure_compatible, pin_identity
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '2.3.0'
-BUILD = '21'
+VERSION = '2.4.0'
+BUILD = '22'
 RUNTIMES = {
     'python': {
         'version': '3.13.15',
@@ -132,7 +132,7 @@ def main():
     # Preserve relative links in the offline documentation.
     for name in ('docs/user-guide.md', 'docs/troubleshooting.md', 'docs/building.md',
                  'docs/usage-history.md', 'docs/task-reminders.md', 'docs/quota-mobile-notifications.md', 'CONTRIBUTING.md',
-                 'docs/appearance-and-performance.md', 'docs/releases/unreleased.md', 'docs/releases/v2.2.1.md',
+                 'docs/appearance-and-performance.md', 'docs/releases/unreleased.md', 'docs/releases/v2.2.1.md', 'docs/releases/v2.3.0.md',
                  f'docs/releases/v{VERSION}.md', 'docs/releases/release-validation.md'):
         destination = docs / name
         destination.parent.mkdir(parents=True, exist_ok=True)

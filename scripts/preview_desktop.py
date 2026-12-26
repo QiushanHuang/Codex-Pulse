@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--interactive', action='store_true')
     parser.add_argument('--build-only', action='store_true', help='Compile without launching checks or the interactive preview')
     parser.add_argument('--workbench-only', action='store_true', help='Render only the workbench and settings using synthetic sessions')
+    parser.add_argument('--language-check', action='store_true', help='Check the language menu and render both localizations')
     parser.add_argument('--overview-only', action='store_true', help='Check overview resizing, filtering, paging and precision menus')
     parser.add_argument('--display-check', action='store_true', help='Open isolated test windows on every attached display')
     parser.add_argument('--native-fullscreen', action='store_true', help='With --display-check, temporarily enter and close native full screen on the main display')
@@ -25,7 +26,7 @@ def main():
     parser.add_argument('--benchmark', action='store_true', help='Run optimized synthetic presentation benchmarks')
     parser.add_argument('--output', type=Path, default=ROOT / 'build/desktop-preview', help='Isolate a preview build and its screenshots')
     args = parser.parse_args()
-    if args.composited and not (args.workbench_only or args.overview_only):
+    if args.composited and not (args.workbench_only or args.overview_only or args.language_check):
         parser.error('--composited requires --workbench-only or --overview-only')
     if args.native_fullscreen and not args.display_check:
         parser.error('--native-fullscreen requires --display-check')
@@ -51,13 +52,15 @@ def main():
     for framework in ['SwiftUI', 'AppKit', 'WidgetKit', 'JavaScriptCore', 'Security', 'Network']:
         command += ['-framework', framework]
     sources = [ROOT / 'macos/Shared.swift'] + [app_source if name == 'App' else ROOT / 'macos' / f'{name}.swift' for name in APP_SOURCES]
-    sources.extend(ROOT / 'tests' / name for name in ['DesktopSurfaceChecks.swift', 'WorkbenchChecks.swift', 'PerformanceChecks.swift', 'WorkbenchReplay.swift'])
+    sources.extend(ROOT / 'tests' / name for name in ['DesktopSurfaceChecks.swift', 'WorkbenchChecks.swift', 'LanguageChecks.swift', 'PerformanceChecks.swift', 'WorkbenchReplay.swift'])
     subprocess.run(command + list(map(str, sources)) + ['-o', str(executable)], check=True)
     with (bundle / 'Contents/Info.plist').open('wb') as stream:
         plistlib.dump({'CFBundleIdentifier': 'local.qiushan.CodexPulse.DesktopPreview', 'CFBundleName': 'Codex Pulse Preview', 'CFBundleExecutable': 'DesktopPreview', 'CFBundlePackageType': 'APPL', 'NSHighResolutionCapable': True}, stream)
     subprocess.run(['codesign', '--force', '--sign', '-', str(bundle)], check=True)
     if args.build_only:
         print(bundle)
+    elif args.language_check:
+        subprocess.run([str(executable), str(out/'images'), '--language-check'] + (['--composited'] if args.composited else []), check=True)
     elif args.display_check:
         subprocess.run([str(executable), '--display-check'] + (['--native-fullscreen'] if args.native_fullscreen else []), check=True)
     elif args.overview_only:

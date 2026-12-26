@@ -12,28 +12,36 @@ struct AppearanceSettings: View {
     @State private var replacing: SavedLook?
     @State private var showingSave = false
     @State private var confirmingReset = false
-    @State private var message: String?
+    @State private var savedName: String?
     private var preferences: DesktopPreferences { model.desktopPreferences }
     private var theme: PulseStyle { preferences.style }
 
     enum AppearanceTab: String, CaseIterable {
         case looks = "组合", colors = "配色与材质", layout = "布局"
+        var title: String {
+            switch self {
+            case .looks: return L("组合", "Looks")
+            case .colors: return L("配色与材质", "Colors & Materials")
+            case .layout: return L("布局", "Layout")
+            }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             LookPreview(preferences: preferences)
             HStack(spacing: 10) {
-                Picker("外观选项", selection: $model.appearanceTab) {
-                    ForEach(AppearanceTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityLabel("外观选项")
+                Picker(L("外观选项", "Appearance options"), selection: $model.appearanceTab) {
+                    ForEach(AppearanceTab.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).controlSize(PulseL10n.english ? .small : .regular)
+                    .fixedSize().accessibilityLabel(L("外观选项", "Appearance options"))
                 Spacer(minLength: 4)
                 if model.previousLook != nil {
-                    Button("撤销套用") { model.undoLook(); message = nil }
-                        .help("恢复套用组合前的配色、材质、布局和便签形态")
+                    Button(L("撤销套用", "Undo")) { model.undoLook(); savedName = nil }
+                        .help(L("恢复套用组合前的配色、材质、布局和便签形态", "Restore the colors, materials, layout and sticky style from before the last look"))
                 }
-                Button("存为组合…") { beginSave() }.disabled(model.savedLooks.count >= SavedLook.limit)
-                    .help(model.savedLooks.count < SavedLook.limit ? "保存当前配色、材质与布局" : "已保存 8 个组合。可从列表中选择替换。")
+                Button(L("存为组合…", "Save look…")) { beginSave() }.disabled(model.savedLooks.count >= SavedLook.limit)
+                    .help(model.savedLooks.count < SavedLook.limit ? L("保存当前配色、材质与布局", "Save current colors, materials and layout") : L("已保存 8 个组合。可从列表中选择替换。", "All 8 slots are full. Choose a look in the list to replace."))
             }
             switch tab {
             case .looks: looks
@@ -41,37 +49,39 @@ struct AppearanceSettings: View {
             case .layout: layout
             }
             HStack {
-                if let message { Text(message).font(.callout).foregroundStyle(theme.accent) }
+                if let savedName {
+                    Text(L("已保存“\(savedName)”", "Saved “\(savedName)”")).font(.callout).foregroundStyle(theme.accent)
+                }
                 Spacer()
-                Button("恢复默认外观…") { confirmingReset = true }
+                Button(L("恢复默认外观…", "Reset appearance…")) { confirmingReset = true }
             }
         }
-        .onChange(of: tab) { _, _ in message = nil; model.flushDesktopSettings() }
-        .onChange(of: preferences) { _, _ in message = nil }
+        .onChange(of: tab) { _, _ in savedName = nil; model.flushDesktopSettings() }
+        .onChange(of: preferences) { _, _ in savedName = nil }
         .onDisappear { model.flushDesktopSettings() }
         .sheet(isPresented: $showingSave) { saveSheet }
-        .confirmationDialog("恢复默认外观与布局？", isPresented: $confirmingReset) {
-            Button("恢复默认外观", role: .destructive) {
+        .confirmationDialog(L("恢复默认外观与布局？", "Reset appearance and layout?"), isPresented: $confirmingReset) {
+            Button(L("恢复默认外观", "Reset appearance"), role: .destructive) {
                 model.applyLook(DesktopPreferences().appearanceValues)
-                message = nil
+                savedName = nil
             }
-            Button("取消", role: .cancel) {}
+            Button(L("取消", "Cancel"), role: .cancel) {}
         } message: {
-            Text("配色、材质、总览、便签形态和侧边栏样式将恢复默认。已存组合、窗口位置、显示器和提醒设置会保留。")
+            Text(L("配色、材质、总览、便签形态和侧边栏样式将恢复默认。已存组合、窗口位置、显示器和提醒设置会保留。", "Reset colors, materials, Overview, sticky and sidebar styles. Saved looks, window positions, displays and reminders will stay as they are."))
         }
     }
 
     private var looks: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 4) {
-                Text("精选组合").font(.headline)
-                PulseInfo(title: "套用组合", message: "立即切换工作台配色、材质、布局、便签形态与侧边栏样式。窗口位置、置顶、显示器、数据来源和提醒不变。可撤销上一次套用。")
+                Text(L("精选组合", "Featured looks")).font(.headline)
+                PulseInfo(title: L("套用组合", "Apply a look"), message: L("立即切换工作台配色、材质、布局、便签形态与侧边栏样式。窗口位置、置顶、显示器、数据来源和提醒不变。可撤销上一次套用。", "A look changes workbench colors, materials, layout, sticky style and sidebar style immediately. Positions, pinning, displays, data sources and reminders stay the same. You can undo the last change."))
             }
             HStack(spacing: 10) {
                 ForEach(PulseRecipe.allCases) { recipe in
                     let value = DesktopPreferences(recipe.settings)
                     let selected = DesktopPreferences(preferences.appearanceValues) == value
-                    Button { model.applyLook(recipe.settings); message = nil } label: {
+                    Button { model.applyLook(recipe.settings); savedName = nil } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             LayoutSample(style: value.style).frame(height: 64)
                             HStack {
@@ -80,27 +90,28 @@ struct AppearanceSettings: View {
                                 if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(value.style.accent) }
                             }
                             Text(value.style.layout.title + " · " + value.stickySize.title)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
                         }.workbenchCard(inset: 11, accent: value.style.accent, selected: selected)
                     }.buttonStyle(WorkbenchRowButtonStyle())
-                        .accessibilityLabel("\(recipe.title)，\(value.style.layout.title)，\(value.stickySize.title)便签")
-                        .accessibilityHint("套用配色和布局").accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityLabel(L("\(recipe.title)，\(value.style.layout.title)，\(value.stickySize.title)便签",
+                                              "\(recipe.title), \(value.style.layout.title), \(value.stickySize.menuTitle)"))
+                        .accessibilityHint(L("套用配色和布局", "Apply colors and layout")).accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             HStack {
-                Text("我的组合").font(.headline)
+                Text(L("我的组合", "My looks")).font(.headline)
                 Text("\(model.savedLooks.count) / \(SavedLook.limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }.padding(.top, 2)
             if model.savedLooks.isEmpty {
                 Button { beginSave() } label: {
-                    Label("保存当前外观与布局", systemImage: "plus.circle")
+                    Label(L("保存当前外观与布局", "Save current appearance and layout"), systemImage: "plus.circle")
                         .foregroundStyle(theme.accent).frame(maxWidth: .infinity).padding(.vertical, 14)
                         .background(theme.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 }.buttonStyle(WorkbenchRowButtonStyle())
             } else {
                 ForEach(model.savedLooks) { look in
                     HStack(spacing: 8) {
-                        Button { model.applyLook(look.appearance.appearanceValues); message = nil } label: {
+                        Button { model.applyLook(look.appearance.appearanceValues); savedName = nil } label: {
                             HStack(spacing: 12) {
                                 Swatch(style: look.appearance.style).frame(width: 34, height: 26)
                                 Text(look.name).font(.callout.weight(.semibold)).lineLimit(1)
@@ -108,8 +119,8 @@ struct AppearanceSettings: View {
                                 Text(look.appearance.style.layout.title).font(.callout).foregroundStyle(.secondary)
                                 Image(systemName: "arrow.up.left").foregroundStyle(theme.accent)
                             }.padding(6)
-                        }.buttonStyle(WorkbenchRowButtonStyle()).accessibilityHint("套用这个组合")
-                        Button("替换…") { beginSave(look) }.accessibilityLabel("用当前外观替换\(look.name)")
+                        }.buttonStyle(WorkbenchRowButtonStyle()).accessibilityHint(L("套用这个组合", "Apply this look"))
+                        Button(L("替换…", "Replace…")) { beginSave(look) }.accessibilityLabel(L("用当前外观替换\(look.name)", "Replace \(look.name) with the current look"))
                     }
                 }
             }
@@ -118,7 +129,7 @@ struct AppearanceSettings: View {
 
     private var colors: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("外观", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })) {
+            Picker(L("外观", "Appearance"), selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })) {
                 ForEach(PulseAppearance.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
             HStack(spacing: 6) {
@@ -128,6 +139,7 @@ struct AppearanceSettings: View {
                         VStack(spacing: 6) {
                             Swatch(style: PulseStyle(["palette": palette.rawValue])).frame(width: 42, height: 31)
                             Text(palette.title).font(.callout).foregroundStyle(selected ? theme.accent : .primary)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }.frame(maxWidth: .infinity).padding(.vertical, 8)
                             .background(selected ? theme.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 11))
                             .overlay { if selected { RoundedRectangle(cornerRadius: 11).strokeBorder(theme.accent, lineWidth: 1.5) } }
@@ -135,75 +147,77 @@ struct AppearanceSettings: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            HStack(spacing: 9) {
-                Text("主色").font(.callout)
-                LookColorField(title: "主色", color: color("accentHex", raw: theme.customAccent, fallback: theme.accent))
-                Text("辅助色").font(.callout)
-                LookColorField(title: "辅助色", color: color("companionHex", raw: theme.customCompanion, fallback: theme.companion))
-                PulseInfo(title: "自定配色", message: "保留选中的原色，按浅色和深色背景调整文字与图标的明度。独立设置的圆环与侧边指示灯颜色优先。")
+            HStack(spacing: PulseL10n.english ? 5 : 9) {
+                Text(L("主色", "Accent")).font(.callout)
+                LookColorField(title: L("主色", "Accent"), color: color("accentHex", raw: theme.customAccent, fallback: theme.accent))
+                Text(L("辅助色", "Secondary")).font(.callout)
+                LookColorField(title: L("辅助色", "Secondary"), color: color("companionHex", raw: theme.customCompanion, fallback: theme.companion))
+                PulseInfo(title: L("自定配色", "Custom colors"), message: L("保留选中的原色，按浅色和深色背景调整文字与图标的明度。独立设置的圆环与侧边指示灯颜色优先。", "Pulse adjusts text and icon brightness for light and dark backgrounds while keeping your chosen colors. Custom ring and sidebar indicator colors take priority."))
                 Spacer()
-                Button("使用色板原色") { model.saveDesktopSettings(theme.selecting(theme.palette)) }.disabled(!theme.customized)
+                Button(L("使用色板原色", "Reset")) { model.saveDesktopSettings(theme.selecting(theme.palette)) }.disabled(!theme.customized)
+                    .help(L("使用色板原色", "Reset to the palette colors"))
             }
             Divider()
-            Picker("工作台材质", selection: setting("workbenchMaterial", theme.material)) {
+            Picker(L("工作台材质", "Workbench material"), selection: setting("workbenchMaterial", theme.material)) {
                 ForEach(WorkbenchMaterial.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
-            Picker("交互动效", selection: setting("motion", theme.motion)) {
+            Picker(L("交互动效", "Motion"), selection: setting("motion", theme.motion)) {
                 ForEach(PulseMotion.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
             HStack {
-                Text("玻璃染色")
+                Text(L("玻璃染色", "Glass tint"))
                 Slider(value: slider("glassTintAmount", theme.tintAmount), in: 0...0.50, step: 0.01, onEditingChanged: finish)
-                    .accessibilityLabel("玻璃染色强度")
+                    .accessibilityLabel(L("玻璃染色强度", "Glass tint strength"))
                 Text("\(Int((theme.tintAmount * 100).rounded()))%").monospacedDigit().frame(width: 44, alignment: .trailing)
             }.disabled(reduceTransparency || (theme.material == .solid && preferences.sidebarStyle == .solid))
             if reduceTransparency {
-                Label("系统已开启减少透明度，当前采用实色背景。", systemImage: "circle.lefthalf.filled").font(.caption).foregroundStyle(.secondary)
+                Label(L("系统已开启减少透明度，当前采用实色背景。", "Reduce Transparency is on. Backgrounds are solid."), systemImage: "circle.lefthalf.filled").font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("低电量模式下暂停附加动效", isOn: toggle("pauseWhenLowPower", theme.pauseWhenLowPower))
-                .help("仅影响应用内的玻璃响应与布局过渡。始终遵循系统的减少动态效果设置。")
+            Toggle(L("低电量模式下暂停附加动效", "Pause extra effects in Low Power Mode"), isOn: toggle("pauseWhenLowPower", theme.pauseWhenLowPower))
+                .help(L("仅影响应用内的玻璃响应与布局过渡。始终遵循系统的减少动态效果设置。", "Applies only to glass interactions and layout transitions. Reduce Motion always takes priority."))
             if reduceMotion || (lowPower && theme.pauseWhenLowPower) {
-                Label(reduceMotion ? "系统已开启减少动态效果，动效偏好将在关闭后生效。" : "低电量模式已暂停附加动效，退出后恢复。",
+                Label(reduceMotion ? L("系统已开启减少动态效果，动效偏好将在关闭后生效。", "Reduce Motion is on. Your motion preference will take effect when you turn it off.") : L("低电量模式已暂停附加动效，退出后恢复。", "Extra effects will resume when Low Power Mode ends."),
                       systemImage: "pause.circle").font(.caption).foregroundStyle(.secondary)
             }
-            Button("调整便签和侧边栏玻璃…") { model.settingsCategory = .desktop; model.desktopTab = .material }
+            Button(L("调整便签和侧边栏玻璃…", "Adjust sticky and sidebar glass…")) { model.settingsCategory = .desktop; model.desktopTab = .material }
         }.workbenchCard(inset: 18)
     }
 
     private var layout: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("总览布局")
+                Text(L("总览布局", "Overview layout"))
                 Spacer()
                 PulseLayoutControl(layout: theme.layout) { model.saveDesktopSettings(["overviewLayout": $0.rawValue]) }
-                Text(theme.layout.title).foregroundStyle(.secondary).frame(width: 68)
+                Text(theme.layout.title).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(width: PulseL10n.english ? 88 : 68)
             }
-            Picker("导航栏", selection: toggle("iconNavigation", theme.iconNavigation)) {
-                Text("图标与文字").tag(false)
-                Text("仅图标").tag(true)
+            Picker(L("导航栏", "Navigation"), selection: toggle("iconNavigation", theme.iconNavigation)) {
+                Text(L("图标与文字", "Icons and text")).tag(false)
+                Text(L("仅图标", "Icons only")).tag(true)
             }.pickerStyle(.segmented)
-            Picker("会话间距", selection: toggle("compactRows", theme.compactRows)) {
-                Text("舒展").tag(false)
-                Text("紧凑").tag(true)
+            Picker(L("会话间距", "Session spacing"), selection: toggle("compactRows", theme.compactRows)) {
+                Text(L("舒展", "Roomy")).tag(false)
+                Text(L("紧凑", "Compact")).tag(true)
             }.pickerStyle(.segmented)
             HStack {
-                Text("卡片圆角")
+                Text(L("卡片圆角", "Corner radius"))
                 Slider(value: slider("cardRadius", theme.cornerRadius), in: 6...26, step: 1, onEditingChanged: finish)
-                    .accessibilityLabel("工作台卡片圆角")
-                Text("\(Int(theme.cornerRadius)) 点").monospacedDigit().frame(width: 51, alignment: .trailing)
+                    .accessibilityLabel(L("工作台卡片圆角", "Workbench card corner radius"))
+                Text(L("\(Int(theme.cornerRadius)) 点", "\(Int(theme.cornerRadius)) pt")).monospacedDigit().frame(width: 51, alignment: .trailing)
             }
-            Toggle("总览会话随窗口高度展开", isOn: toggle("automaticQueue", theme.automaticQueue))
-                .help("展开后可以直接在总览滚动浏览最近 30 个会话。关闭后可自行限制列表长度。")
+            Toggle(L("总览会话随窗口高度展开", "Fit the session list to the window"), isOn: toggle("automaticQueue", theme.automaticQueue))
+                .help(L("展开后可以直接在总览滚动浏览最近 30 个会话。关闭后可自行限制列表长度。", "Scroll through the latest 30 sessions in Overview. Turn this off to set your own limit."))
             if !theme.automaticQueue {
-                Stepper("总览最多显示 \(theme.queueLimit) 个会话", value: Binding(get: { theme.queueLimit },
+                Stepper(L("总览最多显示 \(theme.queueLimit) 个会话", "Show up to \(theme.queueLimit) sessions in Overview"), value: Binding(get: { theme.queueLimit },
                         set: { model.saveDesktopSettings(["queueLimit": $0]) }), in: 3...12)
             }
             if theme.layout != .focus {
                 Divider()
                 HStack(spacing: 24) {
-                    Toggle("显示额度趋势", isOn: toggle("showTrend", theme.showTrend))
-                    Toggle("账号用量", isOn: toggle("showAccount", theme.showAccount))
-                    Toggle("键盘状态", isOn: toggle("showDevice", theme.showDevice))
+                    Toggle(L("显示额度趋势", "Quota trend"), isOn: toggle("showTrend", theme.showTrend))
+                    Toggle(L("账号用量", "Account usage"), isOn: toggle("showAccount", theme.showAccount))
+                    Toggle(L("键盘状态", "Keyboard status"), isOn: toggle("showDevice", theme.showDevice))
                 }
             }
         }.workbenchCard(inset: 18)
@@ -213,27 +227,27 @@ struct AppearanceSettings: View {
         replacing = look
         editingName = look?.name ?? ""
         showingSave = true
-        message = nil
+        savedName = nil
     }
 
     private var saveSheet: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(replacing == nil ? "保存当前组合" : "替换已存组合").font(.title2.weight(.semibold))
+            Text(replacing == nil ? L("保存当前组合", "Save current look") : L("替换已存组合", "Replace saved look")).font(.title2.weight(.semibold))
             if let replacing {
-                Text("将用当前配色、材质和布局覆盖“\(replacing.name)”。旧组合无法恢复。")
+                Text(L("将用当前配色、材质和布局覆盖“\(replacing.name)”。旧组合无法恢复。", "Your current colors, materials and layout will replace “\(replacing.name)”. This can’t be undone."))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            TextField("组合名称", text: $editingName).textFieldStyle(.roundedBorder)
-                .accessibilityLabel("组合名称").onChange(of: editingName) { _, new in
+            TextField(L("组合名称", "Look name"), text: $editingName).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(L("组合名称", "Look name")).onChange(of: editingName) { _, new in
                     if new.count > 24 { editingName = String(new.prefix(24)) }
                 }
-            if let error = model.configurationNotice { Text(error).foregroundStyle(workbenchAmber).font(.callout) }
+            if let error = model.configurationNotice { Text(PulseL10n.message(error)).foregroundStyle(workbenchAmber).font(.callout) }
             HStack {
                 Spacer()
-                Button("取消") { showingSave = false }.keyboardShortcut(.cancelAction)
-                Button(replacing == nil ? "保存" : "确认替换", role: replacing == nil ? nil : .destructive) {
+                Button(L("取消", "Cancel")) { showingSave = false }.keyboardShortcut(.cancelAction)
+                Button(replacing == nil ? L("保存", "Save") : L("确认替换", "Replace"), role: replacing == nil ? nil : .destructive) {
                     if model.saveLook(named: editingName, replacing: replacing?.id) {
-                        message = "已保存“\(editingName)”"
+                        savedName = editingName
                         showingSave = false
                     }
                 }.disabled(editingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -271,12 +285,12 @@ private struct LookColorField: View {
             TextField("#RRGGBB", text: $hex)
                 .font(.system(.callout, design: .monospaced)).frame(width: 83)
                 .textFieldStyle(.roundedBorder).focused($editing)
-                .accessibilityLabel(title + "十六进制颜色")
+                .accessibilityLabel(L(title + "十六进制颜色", title + " hex color"))
                 .onSubmit { commit() }
                 .onExitCommand { restore(); editing = false }
                 .overlay {
                     if invalid { RoundedRectangle(cornerRadius: 6).strokeBorder(.red).allowsHitTesting(false) }
-                }.help(invalid ? "请输入 6 位十六进制颜色，例如 #318AC4。按 Esc 恢复。" : title + " · #RRGGBB")
+                }.help(invalid ? L("请输入 6 位十六进制颜色，例如 #318AC4。按 Esc 恢复。", "Enter a six-digit hex color, such as #318AC4. Press Esc to revert.") : title + " · #RRGGBB")
         }.onAppear { restore() }
             .onChange(of: color) { _, _ in if !editing { restore() } }
             .onChange(of: scheme) { _, _ in if !editing { restore() } }
@@ -333,9 +347,9 @@ struct LookPreview: View {
     var body: some View {
         HStack(spacing: 22) {
             VStack(alignment: .leading, spacing: 7) {
-                Text(theme.customized ? "自定配色" : theme.palette.title).font(.title2.weight(.semibold))
+                Text(theme.customized ? L("自定配色", "Custom colors") : theme.palette.title).font(.title2.weight(.semibold))
                 Text("\(theme.layout.title) · \(theme.material.title)").font(.callout).foregroundStyle(.secondary)
-                Label("拖动示例圆环", systemImage: "arrow.left.and.right").font(.caption).foregroundStyle(.secondary)
+                Label(L("拖动示例圆环", "Drag the sample ring"), systemImage: "arrow.left.and.right").font(.caption).foregroundStyle(.secondary)
             }.frame(minWidth: 138, alignment: .leading)
             GeometryReader { proxy in
                 let travel = max(1, proxy.size.width - 94)
@@ -351,7 +365,7 @@ struct LookPreview: View {
     }
 
     private func ring(travel: CGFloat) -> some View {
-        MiniRingInteraction(summary: "示例额度", remaining: 62.35, credits: PulseCredits(balance: 128.5, unlimited: false),
+        MiniRingInteraction(summary: L("示例额度", "Sample quota"), remaining: 62.35, credits: PulseCredits(balance: 128.5, unlimited: false),
                             center: preferences.ringCenter, resetCredits: 2, warnsInRed: preferences.miniRingLowWarning,
                             samplePosition: RingSamplePosition(fraction: position, travel: travel) { position = $0 },
                             makeMenu: { NSMenu() })

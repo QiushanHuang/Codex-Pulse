@@ -8,14 +8,14 @@ enum PulsePalette: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .mint: return "薄荷"
-        case .lagoon: return "海湾"
-        case .indigo: return "靛蓝"
-        case .orchid: return "紫藤"
-        case .rose: return "玫瑰"
-        case .amber: return "琥珀"
-        case .fern: return "蕨绿"
-        case .graphite: return "石墨"
+        case .mint: return L("薄荷", "Mint")
+        case .lagoon: return L("海湾", "Lagoon")
+        case .indigo: return L("靛蓝", "Indigo")
+        case .orchid: return L("紫藤", "Orchid")
+        case .rose: return L("玫瑰", "Rose")
+        case .amber: return L("琥珀", "Amber")
+        case .fern: return L("蕨绿", "Fern")
+        case .graphite: return L("石墨", "Graphite")
         }
     }
     var colors: (accent: AdaptiveInk, companion: AdaptiveInk) {
@@ -97,9 +97,9 @@ enum OverviewLayout: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .balanced: return "双栏总览"
-        case .quotaFirst: return "额度优先"
-        case .focus: return "任务专注"
+        case .balanced: return L("双栏总览", "Balanced")
+        case .quotaFirst: return L("额度优先", "Quota First")
+        case .focus: return L("任务专注", "Task Focus")
         }
     }
     var symbol: String {
@@ -114,13 +114,13 @@ enum OverviewLayout: String, CaseIterable, Identifiable {
 enum WorkbenchMaterial: String, CaseIterable, Identifiable {
     case liquid, frosted, solid
     var id: Self { self }
-    var title: String { self == .liquid ? "液态玻璃" : self == .frosted ? "柔雾" : "实色" }
+    var title: String { self == .liquid ? L("液态玻璃", "Liquid Glass") : self == .frosted ? L("柔雾", "Frosted") : L("实色", "Solid") }
 }
 
 enum PulseMotion: String, CaseIterable, Identifiable {
     case natural, subtle, still
     var id: Self { self }
-    var title: String { self == .natural ? "灵动" : self == .subtle ? "轻柔" : "静止" }
+    var title: String { self == .natural ? L("灵动", "Dynamic") : self == .subtle ? L("轻柔", "Subtle") : L("静止", "Off") }
     func effective(reduceMotion: Bool, lowPower: Bool) -> Self {
         reduceMotion || lowPower ? .still : self
     }
@@ -223,10 +223,10 @@ enum PulseRecipe: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .dew: return "晨露"
-        case .tide: return "潮汐"
-        case .dusk: return "暮霞"
-        case .graphite: return "墨迹"
+        case .dew: return L("晨露", "Dew")
+        case .tide: return L("潮汐", "Tide")
+        case .dusk: return L("暮霞", "Dusk")
+        case .graphite: return L("墨迹", "Ink")
         }
     }
     var settings: [String: Any] {
@@ -298,9 +298,9 @@ enum LookSaveError: LocalizedError {
     case full, changed, duplicate
     var errorDescription: String? {
         switch self {
-        case .full: return "已保存 8 个组合。请选择一个已有组合再替换。"
-        case .changed: return "组合列表已变化。请重新选择要替换的组合。"
-        case .duplicate: return "该名称已被使用。请换一个名称，或选择同名组合进行替换。"
+        case .full: return L("已保存 8 个组合。请选择一个已有组合再替换。", "All 8 slots are full. Choose a saved look to replace.")
+        case .changed: return L("组合列表已变化。请重新选择要替换的组合。", "Your saved looks have changed. Choose a look to replace again.")
+        case .duplicate: return L("该名称已被使用。请换一个名称，或选择同名组合进行替换。", "This name is taken. Use a different name or replace the existing look.")
         }
     }
 }

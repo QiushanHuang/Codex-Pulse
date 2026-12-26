@@ -103,6 +103,21 @@ On macOS 15+, this also checks a cold SwiftUI launch with the sidebar already en
 using Launch Services and a completion receipt. macOS 14 runs the native surface
 checks but reports the separate cold-launch scene check as unavailable.
 
+### Language preview
+
+The app and widget share `macos/Localization.swift` for language selection and
+`macos/ServiceMessages.swift` for status messages. Include both files in each target
+when compiling manually. Rebuild the widget when either file changes.
+
+```sh
+python3 scripts/preview_desktop.py --language-check --output build/language-preview
+```
+
+The check uses the waveform menu to change languages with temporary settings and
+sample sessions. It verifies that the current page, session data and desktop preferences
+survive the switch. Compare both languages in `build/language-preview/images/`.
+The preview does not exercise the installed WidgetKit timeline or deliver notifications.
+
 ### Isolated workbench preview
 
 Run `python3 scripts/preview_desktop.py --build-only --output build/preview` and open
@@ -129,10 +144,10 @@ python3 scripts/preview_desktop.py --overview-only --composited --output build/o
 
 ## Reproduce the arm64 package
 
-The release packager needs **Python 3.12+**, a matching **2.3.0** app and extension,
+The release packager needs **Python 3.12+**, a matching **2.4.0** app and extension,
 `codesign`, `ditto`, `hdiutil` and network access for pinned upstream runtimes.
-Use a clean v2.3.0 checkout for both build and packaging. The app and widget
-must both be build 21. Only the regular executable `Contents/Helpers/PulseHID` may
+Use a clean v2.4.0 checkout for both build and packaging. The app and widget
+must both be build 22. Only the regular executable `Contents/Helpers/PulseHID` may
 ship in Helpers. A personal build with `--antigravity-cli` is rejected. The packager
 also rejects an existing output directory to preserve previous artifacts.
 
@@ -149,7 +164,7 @@ xcodebuild -project macos/CodexPulse.xcodeproj -target CodexPulseWidget \
   CODE_SIGN_IDENTITY=-
 python3 scripts/package_release.py \
   --widget build/release/widget/CodexPulseWidget.appex \
-  --output build/release/v2.3.0
+  --output build/release/v2.4.0
 ```
 
 Downloads are pinned by URL and SHA-256. Extraction uses Python's `data` filter.
@@ -158,11 +173,11 @@ documentation, removes machine-specific input-authorization history, uses paths 
 to bundle resources, signs nested Mach-O files and verifies the bundle. It runs import
 and WebSocket smoke checks, then creates DMG, ZIP, manifest and checksums.
 
-Output defaults to `build/release/v2.3.0/`. `stage/` and `unpack/` are local staging
+Output defaults to `build/release/v2.4.0/`. `stage/` and `unpack/` are local staging
 folders, not separate release uploads. Publish only the named DMG, ZIP,
 `release-manifest.json` and `SHA256SUMS.txt`, alongside the tagged source archive.
 
-The public 2.3.0 package uses ad-hoc signing. To reproduce it on a Mac whose local
+The public 2.4.0 package uses ad-hoc signing. To reproduce it on a Mac whose local
 build uses a pinned certificate, package a separate staged copy with
 `--identity - --allow-signing-change`. This does not replace the installed app or
 change the pinned local certificate. Installing that public package over a
@@ -184,10 +199,10 @@ configurations, logs, recovery records, task screenshots or downloaded developme
 
 ## Signing and distribution limits
 
-The recipe preserves the selected local signing identity and produces **unnotarized** packages. On a host with no certificate or profile, it uses ad-hoc signing. The public 2.3.0 packages are ad-hoc signed; the local installation can use its pinned development certificate. It is not a
+The recipe preserves the selected local signing identity and produces **unnotarized** packages. On a host with no certificate or profile, it uses ad-hoc signing. The public 2.4.0 packages are ad-hoc signed; the local installation can use its pinned development certificate. It is not a
 Developer ID release pipeline. A notarized distribution additionally needs authorized
 Developer ID credentials, appropriate nested signing/entitlements, Apple notarization
-and stapling; those steps were not performed for 2.3.0. Check Gatekeeper behavior and
+and stapling; those steps were not performed for 2.4.0. Check Gatekeeper behavior and
 Input Monitoring on a clean Mac before claiming a seamless first-launch experience.
 No updater or automatic telemetry service is included.
 
@@ -230,6 +245,16 @@ Swift 检查接受`PULSE_MACOS_SDK`和`DEVELOPER_DIR`，不启动真实监控或
 `--interactive` 打开独立测试应用，`--build-only` 只编译；不会启动监控、控制键盘或替换已安装应用。
 macOS 15+ 额外检查已启用侧边栏时的冷启动，macOS 14 仅运行原生展示检查。
 
+主应用与小组件共用 `macos/Localization.swift` 选择语言，使用 `macos/ServiceMessages.swift` 显示运行状态。手动编译时请为两个目标都加入这两个文件，改动后重新构建小组件。
+
+运行以下命令，使用临时设置和示例会话检查菜单栏切换语言后，当前页面、会话数据和桌面偏好是否保留。
+
+```sh
+python3 scripts/preview_desktop.py --language-check --output build/language-preview
+```
+
+中英文对照图保存在 `build/language-preview/images/`。这项检查不验证已安装小组件的系统刷新时机或系统通知递送。
+
 要试用工作台，运行 `python3 scripts/preview_desktop.py --build-only`，然后打开
 `build/desktop-preview/Codex Pulse Preview.app`。预览版只使用示例数据和临时设置。
 `--workbench-only --composited` 可截取预览自身的窗口，包含系统合成的玻璃层。
@@ -243,11 +268,11 @@ Intel 源码编译尚未验证。
 
 运行 `python3 scripts/preview_desktop.py --display-check` 可逐屏检查便签和侧边栏。加 `--native-fullscreen` 会短暂切换系统桌面空间，操作前请确认不会打断其他工作。使用 `--overview-only --composited` 可生成模拟数据的总览和小数位截图。
 
-请从同一份干净源码构建和打包，主应用与扩展都应为构建 21。发行包的 Helpers 目录只允许包含项目的 PulseHID，可选的私人 `agy` 副本不能用于打包。
+请从同一份干净源码构建和打包，主应用与扩展都应为构建 22。发行包的 Helpers 目录只允许包含项目的 PulseHID，可选的私人 `agy` 副本不能用于打包。
 
-发行打包需要 **Python 3.12+**、匹配的 2.3.0 主应用与扩展，以及 macOS 打包工具和网络。
+发行打包需要 **Python 3.12+**、匹配的 2.4.0 主应用与扩展，以及 macOS 打包工具和网络。
 运行`python3 scripts/package_release.py`；也可用`--widget`指定新扩展，`--output`指定新目录。
-公开的 2.3.0 包采用 ad-hoc 签名；在固定证书的机器上复现时，可对独立的打包副本指定
+公开的 2.4.0 包采用 ad-hoc 签名；在固定证书的机器上复现时，可对独立的打包副本指定
 `--identity - --allow-signing-change`。这不会替换安装版或修改本机固定证书；如果用公开包
 覆盖证书签名的安装版，身份会变化，可能需要重新授权输入监控。
 脚本拒绝覆盖已有输出，下载来源和 SHA-256 已固定，使用安全解包过滤器。
@@ -260,6 +285,6 @@ Intel 源码编译尚未验证。
 ### 签名边界
 
 打包流程保留选定的本机签名身份，仍然 **未公证**；没有证书／固定配置的全新构建机使用 ad-hoc。
-已发布的 2.3.0 包为 ad-hoc 签名；本机安装可沿用固定的开发证书。Apple Development 签名不等于 Developer ID 公证发布。正式 Developer ID 公证发布另需证书、适当的
+已发布的 2.4.0 包为 ad-hoc 签名；本机安装可沿用固定的开发证书。Apple Development 签名不等于 Developer ID 公证发布。正式 Developer ID 公证发布另需证书、适当的
 嵌套签名/权限、Apple notarization 和 stapling；2.1.3 没有执行这些步骤。
 因此不能声称首次打开无提示或更新后永远无需重新授权。未提供自动更新或遥测服务。

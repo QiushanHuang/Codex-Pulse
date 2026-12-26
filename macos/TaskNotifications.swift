@@ -6,61 +6,70 @@ import QuartzCore
 struct TaskReminderSettings:View {
     @ObservedObject var model:PulseModel
     @ObservedObject var reminders:TaskNotificationController
+    private var authorizationLabel: some View {
+        Text(L("macOS 通知：\(reminders.authorization)", "macOS notifications · \(reminders.authorization)")).font(.caption).foregroundStyle(.secondary)
+    }
+    @ViewBuilder private var authorizationActions: some View {
+        Button(L("允许系统通知", "Allow notifications")){reminders.requestAuthorization()}.disabled(model.isPreview)
+        Button(L("macOS 通知设置", "Notification settings")) {
+            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+        }.disabled(model.isPreview)
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("任务提醒").font(.headline)
-                PulseInfo(title:"任务提醒",message:"点击卡片或系统通知可打开对应任务。卡片从屏幕侧边滑入，不抢走输入焦点；完成提醒无需连接 Codex Hooks。")
+                Text(L("任务提醒", "Task reminders")).font(.headline)
+                PulseInfo(title:L("任务提醒", "Task reminders"),message:L("点击卡片或系统通知可打开对应任务。卡片从屏幕侧边滑入，不抢走输入焦点；完成提醒无需连接 Codex Hooks。", "Click a card or notification to open its task. Cards slide in from the screen edge without taking focus. Completion alerts work without Codex hooks."))
             }
-            Picker("通知方式",selection:Binding(get:{model.notificationPreferences.delivery},set:{mode in
+            Picker(L("通知方式", "Notification style"),selection:Binding(get:{model.notificationPreferences.delivery},set:{mode in
                 var preferences=model.notificationPreferences;preferences.delivery=mode
                 model.saveNotificationPreferences(["systemEnabled":preferences.systemEnabled,"cardsEnabled":preferences.cardsEnabled])
             })) {
                 ForEach(NotificationDelivery.allCases){mode in Text(mode.label).tag(mode)}
-            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("通知方式")
-            Toggle("提醒提示音",isOn:Binding(get:{model.notificationPreferences.soundEnabled},set:{model.saveNotificationPreferences(["soundEnabled":$0])}))
+            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel(L("通知方式", "Notification style"))
+            Toggle(L("提醒提示音", "Play alert sounds"),isOn:Binding(get:{model.notificationPreferences.soundEnabled},set:{model.saveNotificationPreferences(["soundEnabled":$0])}))
                 .disabled(model.notificationPreferences.delivery == .off)
-            DisclosureGroup("各类提示音") {
+            DisclosureGroup(L("各类提示音", "Sounds by event")) {
                 VStack(alignment:.leading,spacing:10) {
                     ForEach(ReminderEvent.allCases) {event in
                         HStack {
-                            Text(event.label).frame(width:85,alignment:.leading)
+                            Text(event.label).frame(width: PulseL10n.english ? 128 : 85, alignment: .leading)
                             Picker(event.label,selection:Binding(get:{model.notificationPreferences.sound(for:event)},set:{sound in
                                 var selections=model.notificationPreferences.soundSelections
                                 selections[event.rawValue]=sound.rawValue
                                 model.saveNotificationPreferences(["soundSelections":selections])
                             })) {
                                 ForEach(ReminderSound.allCases) {sound in Text(sound.label).tag(sound)}
-                            }.labelsHidden().accessibilityLabel(event.label+"提示音")
-                            Button("试听") {reminders.previewSound(model.notificationPreferences.sound(for:event))}
+                            }.labelsHidden().accessibilityLabel(L("\(event.label)提示音", "Sound for \(event.label)"))
+                            Button(L("试听", "Preview")) {reminders.previewSound(model.notificationPreferences.sound(for:event))}
                                 .disabled(model.notificationPreferences.sound(for:event) == .silent)
-                                .accessibilityLabel("试听"+event.label+"提示音")
+                                .accessibilityLabel(L("试听\(event.label)提示音", "Preview sound for \(event.label)"))
                         }
                     }
-                    Text("试听不受提示音总开关限制。").font(.caption).foregroundStyle(.secondary)
+                    Text(L("试听不受提示音总开关限制。", "Preview works even when alert sounds are off.")).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.top,8)
-            }.help("每类事件可独立选音或静音；同时到来的提醒优先播放失败、审批、问答提示音。")
+            }.help(L("每类事件可独立选音或静音；同时到来的提醒优先播放失败、审批、问答提示音。", "Choose a sound or mute each event. If alerts arrive together, task failures, approval requests, and questions have priority."))
             if let notice=reminders.soundNotice {Text(notice).font(.caption).foregroundStyle(.orange)}
             if model.notificationPreferences.systemEnabled {
-                HStack {
-                    Text("macOS 通知："+reminders.authorization).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("允许系统通知"){reminders.requestAuthorization()}.disabled(model.isPreview)
-                    Button("macOS 通知设置") {
-                        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                    }.disabled(model.isPreview)
+                ViewThatFits(in: .horizontal) {
+                    HStack { authorizationLabel; Spacer(minLength: 8); authorizationActions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) {
+                        authorizationLabel
+                        HStack { authorizationActions }
+                    }
                 }
             }
-            Text("连接会备份并修改 ~/.codex/hooks.json；还需在 Codex 中审阅并信任。不会代你授权或回答。")
+            Text(L("连接会备份并修改 ~/.codex/hooks.json；还需在 Codex 中审阅并信任。不会代你授权或回答。", "Connecting backs up and edits ~/.codex/hooks.json. Review and trust the hooks in Codex. You still handle all approvals and replies."))
                 .font(.caption).foregroundStyle(.secondary)
-            Button(model.hookConnectionBusy ? "正在连接…":"连接 Codex 权限与问题提醒") {model.connectTaskSignals()}
+            Button(model.hookConnectionBusy ? L("正在连接…", "Connecting…"):L("连接 Codex 权限与问题提醒", "Connect Codex approval and question alerts")) {model.connectTaskSignals()}
                 .disabled(model.hookConnectionBusy || model.isPreview)
-                .help("只传递任务 ID 和状态；完成提醒不需要此连接。")
-            if let notice=model.hookNotice {Text(notice).font(.caption).foregroundStyle(.orange)}
+                .help(L("只传递任务 ID 和状态；完成提醒不需要此连接。", "Only the task ID and status are shared. Completion alerts work without this connection."))
+            if let notice=model.hookNotice {Text(PulseL10n.message(notice)).font(.caption).foregroundStyle(.orange)}
             if model.notificationPreferences.cardsEnabled {
-                Button("预览 Pulse 卡片") {
-                    let alert=TaskAlert(id:UUID().uuidString,taskID:"",kind:"waiting_input",at:Date().timeIntervalSince1970,title:"提示预览 · 需要你回答")
+                Button(L("预览 Pulse 卡片", "Preview a Pulse card")) {
+                    let alert=TaskAlert(id:UUID().uuidString,taskID:"",kind:"waiting_input",at:Date().timeIntervalSince1970,title:"")
                     reminders.present(alert)
                 }
             }
@@ -70,6 +79,14 @@ struct TaskReminderSettings:View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if model.settingsCategory == .reminders { reminders.refreshAuthorization() }
         }
+    }
+}
+
+private extension TaskAlert {
+    var displayTitle: String {
+        if kind == "reset" { return PulseL10n.message(title) }
+        if taskID.isEmpty && kind == "waiting_input" { return L("提示预览 · 需要你回答", "Preview · Input needed") }
+        return title
     }
 }
 
@@ -90,13 +107,13 @@ struct TaskAlertCard:View {
                         Spacer()
                         Text("CODEX PULSE").font(.system(size:8,weight:.medium,design:.monospaced)).tracking(1).foregroundStyle(.secondary)
                     }
-                    Text(alert.title).font(.system(size:14,weight:.semibold)).foregroundStyle(.primary)
+                    Text(alert.displayTitle).font(.system(size:14,weight:.semibold)).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
                     Text(alert.detail).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(2)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
             Button(action:dismiss) {Image(systemName:"xmark").font(.system(size:9,weight:.bold)).frame(width:20,height:20)}
-                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("关闭提示")
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("关闭提示", "Dismiss alert"))
         }.padding(17)
             .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:22,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(LinearGradient(colors:[tint.opacity(0.5),.white.opacity(0.15)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1))
@@ -123,8 +140,19 @@ final class TaskAlertPanel:NSPanel {
 }
 
 @MainActor final class TaskNotificationController:NSObject,ObservableObject,UNUserNotificationCenterDelegate {
-    @Published private(set) var authorization="尚未授权"
-    @Published private(set) var soundNotice:String?
+    @Published private var permission: UNAuthorizationStatus = .notDetermined
+    @Published private var soundFailed = false
+    var authorization: String {
+        switch permission {
+        case .authorized: return L("已允许", "Allowed")
+        case .denied: return L("系统已关闭", "Off in macOS")
+        case .provisional: return L("临时允许", "Provisional")
+        default: return L("尚未授权", "Not yet allowed")
+        }
+    }
+    var soundNotice: String? {
+        soundFailed ? L("提示音未能播放，请检查声音输出设备。", "Couldn’t play the sound. Check the audio output device.") : nil
+    }
     private var preferences=NotificationPreferences()
     private var policy=TaskAlertPolicy()
     private let enabled:Bool
@@ -151,8 +179,8 @@ final class TaskAlertPanel:NSPanel {
     func refreshAuthorization() {
         guard enabled else{return}
         UNUserNotificationCenter.current().getNotificationSettings{[weak self] settings in
-            let text=settings.authorizationStatus == .authorized ? "已允许":settings.authorizationStatus == .denied ? "系统已关闭":"尚未授权"
-            Task{@MainActor in if self?.authorization != text {self?.authorization=text}}
+            let status = settings.authorizationStatus
+            Task { @MainActor in if self?.permission != status { self?.permission = status } }
         }
     }
     func requestAuthorization() {
@@ -162,7 +190,7 @@ final class TaskAlertPanel:NSPanel {
         }
     }
     func previewSound(_ sound:ReminderSound) {
-        soundNotice=audio.play(sound) ? nil:"提示音未能播放，请检查声音输出设备。"
+        soundFailed = !audio.play(sound)
     }
     func consume(_ snapshot:PulseSnapshot,running:Bool) {
         let events=snapshot.events.compactMap{event -> TaskAlert? in
@@ -200,8 +228,8 @@ final class TaskAlertPanel:NSPanel {
     }
     private func send(_ alert:TaskAlert) {
         let content=UNMutableNotificationContent()
-        content.title=alert.heading;content.body=alert.title
-        content.subtitle=alert.kind=="reset" ? "服务端已确认额度重置":alert.kind=="completed" ? "轮次结束，点击查看结果":"点击前往 Codex 处理"
+        content.title=alert.heading;content.body=alert.displayTitle
+        content.subtitle=alert.kind=="reset" ? L("服务端已确认额度重置", "The service confirmed the quota reset."):alert.kind=="completed" ? L("轮次结束，点击查看结果", "Turn complete. Click to review the result."):L("点击前往 Codex 处理", "Click to open in Codex.")
         content.threadIdentifier=alert.taskID;content.userInfo=["taskId":alert.taskID]
         // Pulse owns the short cue so cards can sound even when system banners
         // are suppressed. Keep this content silent to avoid a second playback.

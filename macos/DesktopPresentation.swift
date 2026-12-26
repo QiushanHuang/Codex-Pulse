@@ -4,13 +4,13 @@ import CoreGraphics
 enum RingCenterContent:String,CaseIterable,Identifiable {
     case credit,percentage,resetCredits
     var id:String {rawValue}
-    var title:String {self == .credit ? "Credit 余额":self == .percentage ? "剩余百分比":"可用重置次数"}
+    var title:String {self == .credit ? L("Credit 余额", "Credit balance"):self == .percentage ? L("剩余百分比", "Quota left"):L("可用重置次数", "Resets left")}
 }
 
 enum GlassMaterial:String,CaseIterable,Identifiable {
     case clear,regular
     var id:String {rawValue}
-    var title:String {self == .clear ? "清澈折射":"柔和磨砂"}
+    var title:String {self == .clear ? L("清澈折射", "Clear"):L("柔和磨砂", "Frosted")}
 }
 enum GlassPreset:String,CaseIterable,Identifiable {
     case mintRing,crystal,soft,contrast,custom
@@ -18,11 +18,11 @@ enum GlassPreset:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {
         switch self {
-        case .mintRing:return "薄荷圆环"
-        case .crystal:return "清透易读"
-        case .soft:return "柔雾"
-        case .contrast:return "高对比"
-        case .custom:return "自定义"
+        case .mintRing:return L("薄荷圆环", "Mint ring")
+        case .crystal:return L("清透易读", "Crystal")
+        case .soft:return L("柔雾", "Frosted")
+        case .contrast:return L("高对比", "High contrast")
+        case .custom:return L("自定义", "Custom")
         }
     }
     var configuration:[String:Any] {
@@ -43,9 +43,9 @@ enum DesktopPositionPreset:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {
         switch self {
-        case .leftTop:return "左侧 · 靠上";case .leftCenter:return "左侧 · 居中";case .leftBottom:return "左侧 · 靠下"
-        case .rightTop:return "右侧 · 靠上";case .rightCenter:return "右侧 · 居中";case .rightBottom:return "右侧 · 靠下"
-        case .floatingCenter:return "便签 · 屏幕中央";case .custom:return "自定义位置"
+        case .leftTop:return L("左侧 · 靠上", "Top left");case .leftCenter:return L("左侧 · 居中", "Center left");case .leftBottom:return L("左侧 · 靠下", "Bottom left")
+        case .rightTop:return L("右侧 · 靠上", "Top right");case .rightCenter:return L("右侧 · 居中", "Center right");case .rightBottom:return L("右侧 · 靠下", "Bottom right")
+        case .floatingCenter:return L("便签 · 屏幕中央", "Center sticky on screen");case .custom:return L("自定义位置", "Custom position")
         }
     }
     var side:SidebarSide? {
@@ -73,7 +73,15 @@ enum MiniRingSizing {
 enum StickySize:String,CaseIterable,Identifiable {
     case mini,strip,compact,standard
     var id:String {rawValue}
-    var title:String {self == .mini ? "迷你":self == .strip ? "横条":self == .compact ? "紧凑":"标准"}
+    var title:String {self == .mini ? L("迷你", "Mini"):self == .strip ? L("横条", "Strip"):self == .compact ? L("紧凑", "Compact"):L("标准", "Standard")}
+    var menuTitle: String {
+        switch self {
+        case .mini: return L("迷你便签", "Mini Ring")
+        case .strip: return L("横条便签", "Sticky Strip")
+        case .compact: return L("紧凑便签", "Compact Card")
+        case .standard: return L("标准便签", "Standard Card")
+        }
+    }
     var contentSize:CGSize {
         switch self {
         case .mini:return CGSize(width:96,height:96)
@@ -82,15 +90,17 @@ enum StickySize:String,CaseIterable,Identifiable {
         case .standard:return CGSize(width:344,height:400)
         }
     }
-    var detail:String {self == .mini ? "圆环与剩余数字 · 右键打开菜单":self == .strip ? "双额度与任务状态":self == .compact ? "额度与重置时间":"趋势与最近任务"}
+    var detail:String {self == .mini ? L("圆环与剩余数字 · 右键打开菜单", "Quota ring · Right-click for options"):self == .strip ? L("双额度与任务状态", "Both quotas and task status"):self == .compact ? L("额度与重置时间", "Quota and reset time"):L("趋势与最近任务", "Trend and recent tasks")}
 }
 
 enum MiniRingClickAction:String,CaseIterable,Identifiable {
     case none,compact,standard
     var id:String {rawValue}
-    var title:String {self == .none ? "不展开":self == .compact ? "紧凑浮层":"标准浮层"}
+    var title:String {self == .none ? L("不展开", "None"):self == .compact ? L("紧凑浮层", "Compact"):L("标准浮层", "Standard")}
     var target:StickySize? {self == .none ? nil:self == .compact ? .compact:.standard}
-    var hint:String? {target.map{"单击临时展开\($0.title)信息"}}
+    var hint: String? {
+        target.map { size in L("单击临时展开\(size.title)信息", "Click to show the \(size.title.lowercased()) panel") }
+    }
 }
 
 enum StickyExpansionGeometry {
@@ -106,7 +116,7 @@ enum StickyExpansionGeometry {
 enum SidebarHandleStyle:String,CaseIterable,Identifiable {
     case bar,dots,segments
     var id:String {rawValue}
-    var title:String {self == .bar ? "连续光柱":self == .dots ? "四个点":"四段光条"}
+    var title:String {self == .bar ? L("连续光柱", "Bar"):self == .dots ? L("四个点", "Dots"):L("四段光条", "Segments")}
     func levels(remaining:Double) -> [Double] {
         let value=remaining.isFinite ? max(0,min(100,remaining)):0
         return (0..<4).map { max(0,min(1,(value-Double($0)*25)/25)) }
@@ -119,12 +129,12 @@ enum SidebarSection:String,CaseIterable,Identifiable {
     var key:String {"sidebarShow"+rawValue.prefix(1).uppercased()+rawValue.dropFirst()}
     var title:String {
         switch self {
-        case .quota:return "剩余额度"
-        case .reset:return "重置时间"
-        case .consumption:return "消耗速度与预计可用时间"
-        case .summary:return "运行中与今日结束统计"
-        case .tasks:return "最近任务"
-        case .trend:return "额度趋势"
+        case .quota:return L("剩余额度", "Remaining quota")
+        case .reset:return L("重置时间", "Reset time")
+        case .consumption:return L("消耗速度与预计可用时间", "Usage rate and time left")
+        case .summary:return L("运行中与今日结束统计", "Running tasks and turns ended today")
+        case .tasks:return L("最近任务", "Recent tasks")
+        case .trend:return L("额度趋势", "Quota trend")
         }
     }
     var requiresQuota:Bool {self == .reset || self == .consumption}
@@ -163,10 +173,10 @@ enum QuotaPrecision: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .automatic: return "自动"
-        case .whole: return "整数"
-        case .one: return "1 位"
-        case .two: return "2 位"
+        case .automatic: return L("自动", "Auto")
+        case .whole: return L("整数", "Whole")
+        case .one: return L("1 位", "1 digit")
+        case .two: return L("2 位", "2 digits")
         }
     }
     private var digits: ClosedRange<Int> {
@@ -195,9 +205,9 @@ enum QuotaSurface: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .workbench: return "总览与详情"
-        case .sidebar: return "侧边栏"
-        case .sticky: return "便签与圆环"
+        case .workbench: return L("总览与详情", "Workbench")
+        case .sidebar: return L("侧边栏", "Sidebar")
+        case .sticky: return L("便签与圆环", "Sticky & Ring")
         }
     }
     func read(_ values: [String: Any]) -> QuotaPrecision {
@@ -215,7 +225,7 @@ struct DesktopQuotaValue {
     var fraction:Double {(remaining ?? 0)/100}
     var summary: String { summary(.automatic) }
     func summary(_ precision: QuotaPrecision) -> String {
-        remaining.map { "剩余 " + precision.percent($0) } ?? "额度待更新"
+        remaining.map { value in L("剩余 " + precision.percent(value), precision.percent(value) + " left") } ?? L("额度待更新", "Quota pending")
     }
 }
 
@@ -250,13 +260,13 @@ enum DesktopDocking {
 enum SidebarSide:String,CaseIterable,Identifiable {
     case left,right
     var id:String {rawValue}
-    var title:String {self == .left ? "屏幕左侧":"屏幕右侧"}
+    var title:String {self == .left ? L("屏幕左侧", "Left"):L("屏幕右侧", "Right")}
 }
 
 enum SidebarStyle:String,CaseIterable,Identifiable {
     case glass,solid
     var id:String {rawValue}
-    var title:String {self == .glass ? "液态玻璃":"实色"}
+    var title:String {self == .glass ? L("液态玻璃", "Liquid Glass"):L("实色", "Solid")}
 }
 
 enum GlassBackgroundTone:String,CaseIterable,Identifiable {
@@ -264,9 +274,9 @@ enum GlassBackgroundTone:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var title:String {
         switch self {
-        case .system:return "跟随外观"
-        case .dark:return "深色"
-        case .deeper:return "更深"
+        case .system:return L("跟随外观", "Match app")
+        case .dark:return L("深色", "Dark")
+        case .deeper:return L("更深", "Darker")
         }
     }
 }
@@ -315,10 +325,10 @@ enum SidebarLayout: String, CaseIterable, Identifiable {
     var showsDials: Bool { self == .vertical || self == .horizontal }
     var title: String {
         switch self {
-        case .detail: return "用量总览"
-        case .vertical: return "竖排圆环"
-        case .horizontal: return "横排圆环"
-        case .bars: return "额度条"
+        case .detail: return L("用量总览", "Usage")
+        case .vertical: return L("竖排圆环", "Vertical rings")
+        case .horizontal: return L("横排圆环", "Horizontal rings")
+        case .bars: return L("额度条", "Bars")
         }
     }
     func quotaSize(count: Int) -> CGSize {
@@ -338,7 +348,7 @@ enum SidebarQuotaSource: String, CaseIterable, Identifiable {
         switch self {
         case .codex: return "Codex"
         case .gemini: return "Gemini"
-        case .claudeGPT: return "Claude／GPT"
+        case .claudeGPT: return L("Claude／GPT", "Claude/GPT")
         }
     }
     static func visible(antigravity: Bool) -> [Self] { antigravity ? allCases : [.codex] }

@@ -5,18 +5,18 @@ enum NotificationDelivery:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var label:String {
         switch self {
-        case .cards:return "Pulse 卡片"
-        case .system:return "macOS 通知"
-        case .both:return "同时显示"
-        case .off:return "关闭"
+        case .cards:return L("Pulse 卡片", "Pulse cards")
+        case .system:return L("macOS 通知", "macOS notifications")
+        case .both:return L("同时显示", "Both")
+        case .off:return L("关闭", "Off")
         }
     }
     var detail:String {
         switch self {
-        case .cards:return "Pulse 卡片会从屏幕侧边滑入，点击可打开对应任务。"
-        case .system:return "macOS 显示系统横幅，并将提醒保存在通知中心。"
-        case .both:return "同时显示 macOS 系统通知和 Pulse 侧边卡片。"
-        case .off:return "关闭弹出提醒和提示音，任务状态仍会显示在任务列表中。"
+        case .cards:return L("Pulse 卡片会从屏幕侧边滑入，点击可打开对应任务。", "Pulse cards slide in from the screen edge. Click a card to open its task.")
+        case .system:return L("macOS 显示系统横幅，并将提醒保存在通知中心。", "macOS shows a banner and keeps the alert in Notification Center.")
+        case .both:return L("同时显示 macOS 系统通知和 Pulse 侧边卡片。", "Show both macOS notifications and Pulse cards.")
+        case .off:return L("关闭弹出提醒和提示音，任务状态仍会显示在任务列表中。", "Mute sounds and hide pop-up alerts. Task status stays visible in the list.")
         }
     }
 }
@@ -27,21 +27,21 @@ enum ReminderSound:String,CaseIterable,Identifiable,Codable {
     var id:String {rawValue}
     var label:String {
         switch self {
-        case .silent:return "静音"
-        case .glass:return "清脆 · Glass"
-        case .hero:return "凯旋 · Hero"
-        case .ping:return "叮咚 · Ping"
-        case .morse:return "电报码 · Morse"
-        case .basso:return "低鸣 · Basso"
-        case .sosumi:return "警示 · Sosumi"
-        case .tink:return "轻铃 · Tink"
-        case .pop:return "气泡 · Pop"
-        case .purr:return "轻颤 · Purr"
-        case .submarine:return "声呐 · Submarine"
-        case .bottle:return "瓶音 · Bottle"
-        case .blow:return "吹奏 · Blow"
-        case .frog:return "蛙鸣 · Frog"
-        case .funk:return "节拍 · Funk"
+        case .silent:return L("静音", "Silent")
+        case .glass:return L("清脆 · Glass", rawValue)
+        case .hero:return L("凯旋 · Hero", rawValue)
+        case .ping:return L("叮咚 · Ping", rawValue)
+        case .morse:return L("电报码 · Morse", rawValue)
+        case .basso:return L("低鸣 · Basso", rawValue)
+        case .sosumi:return L("警示 · Sosumi", rawValue)
+        case .tink:return L("轻铃 · Tink", rawValue)
+        case .pop:return L("气泡 · Pop", rawValue)
+        case .purr:return L("轻颤 · Purr", rawValue)
+        case .submarine:return L("声呐 · Submarine", rawValue)
+        case .bottle:return L("瓶音 · Bottle", rawValue)
+        case .blow:return L("吹奏 · Blow", rawValue)
+        case .frog:return L("蛙鸣 · Frog", rawValue)
+        case .funk:return L("节拍 · Funk", rawValue)
         }
     }
     var path:String? {self == .silent ? nil:"/System/Library/Sounds/\(rawValue).aiff"}
@@ -52,12 +52,12 @@ enum ReminderEvent:String,CaseIterable,Identifiable {
     var id:String {rawValue}
     var label:String {
         switch self {
-        case .completed:return "轮次完成"
-        case .waitingInput:return "需要回答"
-        case .waitingApproval:return "等待审批"
-        case .failed:return "任务失败"
-        case .interrupted:return "任务中断"
-        case .reset:return "额度重置"
+        case .completed:return L("轮次完成", "Turn complete")
+        case .waitingInput:return L("需要回答", "Needs input")
+        case .waitingApproval:return L("等待审批", "Needs approval")
+        case .failed:return L("任务失败", "Task failed")
+        case .interrupted:return L("任务中断", "Task interrupted")
+        case .reset:return L("额度重置", "Quota reset")
         }
     }
     var defaultSound:ReminderSound {
@@ -127,10 +127,10 @@ struct TaskAlert:Equatable,Identifiable {
     let at:Double
     let title:String
     var heading:String {
-        ["completed":"轮次已完成","waiting_approval":"需要你授权","waiting_input":"需要你回答",
-         "failed":"任务失败","interrupted":"任务已中断","reset":"额度已重置"][kind] ?? "任务状态更新"
+        ["completed":L("轮次已完成", "Turn complete"),"waiting_approval":L("需要你授权", "Approval needed"),"waiting_input":L("需要你回答", "Input needed"),
+         "failed":L("任务失败", "Task failed"),"interrupted":L("任务已中断", "Task interrupted"),"reset":L("额度已重置", "Quota reset")][kind] ?? L("任务状态更新", "Task update")
     }
-    var detail:String {kind=="reset" ? "服务端已确认额度重置":kind=="completed" ? "点击查看结果 · 轮次结束不代表目标已验收":"点击打开任务并处理"}
+    var detail:String {kind=="reset" ? L("服务端已确认额度重置", "The service confirmed the quota reset."):kind=="completed" ? L("点击查看结果 · 轮次结束不代表目标已验收", "Click to review the result. The task may still need work."):L("点击打开任务并处理", "Click to open the task in Codex.")}
     var symbol:String {
         kind=="reset" ? "arrow.clockwise.circle.fill":kind=="completed" ? "checkmark.circle.fill":kind=="waiting_approval" ? "lock.shield.fill":
         kind=="waiting_input" ? "bubble.left.and.bubble.right.fill":"exclamationmark.circle.fill"

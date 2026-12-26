@@ -5,7 +5,7 @@ import CoreFoundation
 enum KeyboardProvider: String, CaseIterable, Identifiable {
     case ghub, hidpp
     var id: Self { self }
-    var title: String { self == .ghub ? "G HUB" : "LIGHTSPEED 直连" }
+    var title: String { self == .ghub ? "G HUB" : L("LIGHTSPEED 直连", "LIGHTSPEED Direct") }
 
     func accepts(_ key: String) -> Bool {
         let prefix = rawValue + ":"
@@ -39,10 +39,10 @@ struct PulseConfigurationStore {
         case invalid, newerVersion, lock, keyboardChanged
         var errorDescription:String? {
             switch self {
-            case .invalid:return "设置文件无法读取，已保留原文件。请在诊断中检查后重试。"
-            case .newerVersion:return "设置来自更新版本，当前版本不会覆盖它。"
-            case .lock:return "暂时无法保存设置，请稍后重试。"
-            case .keyboardChanged:return "键盘或连接方式已变化，请重新确认设备后再操作。"
+            case .invalid:return L("设置文件无法读取，已保留原文件。请在诊断中检查后重试。", "Couldn’t read settings. The original file is intact. Check Diagnostics and try again.")
+            case .newerVersion:return L("设置来自更新版本，当前版本不会覆盖它。", "A newer version created these settings. Pulse won’t overwrite them.")
+            case .lock:return L("暂时无法保存设置，请稍后重试。", "Couldn’t save settings. Try again shortly.")
+            case .keyboardChanged:return L("键盘或连接方式已变化，请重新确认设备后再操作。", "The keyboard or connection has changed. Confirm the device and try again.")
             }
         }
     }

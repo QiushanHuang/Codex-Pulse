@@ -33,10 +33,10 @@ final class PulseApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu=NSMenu()
-        let show=NSMenuItem(title:"打开 Codex Pulse",action:#selector(showWindow),keyEquivalent:"")
+        let show=NSMenuItem(title:L("打开 Codex Pulse", "Open Codex Pulse"),action:#selector(showWindow),keyEquivalent:"")
         show.target=self
         menu.addItem(show)
-        let hide=NSMenuItem(title:"隐藏 Codex Pulse",action:#selector(NSApplication.hide(_:)),keyEquivalent:"")
+        let hide=NSMenuItem(title:L("隐藏 Codex Pulse", "Hide Codex Pulse"),action:#selector(NSApplication.hide(_:)),keyEquivalent:"")
         hide.target=sender
         menu.addItem(hide)
         return menu

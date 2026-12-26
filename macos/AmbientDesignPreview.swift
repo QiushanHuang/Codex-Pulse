@@ -103,11 +103,11 @@ struct AmbientDesignPreview:View {
             .aspectRatio(24.8 / 6.5, contentMode: .fit)
             .frame(width: previewWidth, height: previewWidth.map { $0 * 6.5 / 24.8 })
             .overlay {
-                if reactive { AmbientKeyTargets(actionName: "模拟按键", press: press).disabled(stopped) }
+                if reactive { AmbientKeyTargets(actionName: L("模拟按键", "Simulate keypress"), press: press).disabled(stopped) }
             }
             HStack {
                 if !baseOnly && (reactive || preset?.category == "loop") {
-                    Button(stopped ? "播放预览":"暂停预览"){
+                    Button(stopped ? L("播放预览", "Play"):L("暂停预览", "Pause")){
                         if stopped {
                             offset=Date().timeIntervalSinceReferenceDate-heldTime
                             manuallyPlaying=true;paused=false;scheduleSettle()
@@ -115,18 +115,18 @@ struct AmbientDesignPreview:View {
                     }.controlSize(.small)
                 }
                 if reactive {
-                    Button("模拟 G1–G5"){
+                    Button(L("模拟 G1–G5", "Simulate G1–G5")){
                         let t=time(Date());events=(1...5).map{.init(id:"G\($0)",at:t+Double($0-1)*0.4)};scheduleSettle()
                     }.controlSize(.small).disabled(stopped)
-                    Button("模拟主键输入"){
+                    Button(L("模拟主键输入", "Simulate typing")){
                         let t=time(Date());events=[4,22,7,9,10,11,13,14,15,44].enumerated().map{.init(id:String($0.element),at:t+Double($0.offset)*0.18)};scheduleSettle()
                     }.controlSize(.small).disabled(stopped)
                 }
             }
             if !renderer.available {
-                Text("预览引擎不可用，请检查应用资源。").font(.caption).foregroundStyle(.secondary)
+                Text(L("预览引擎不可用，请检查应用资源。", "Preview unavailable. Check the app resources.")).font(.caption).foregroundStyle(.secondary)
             } else if reactive {
-                Text("点击键帽只模拟画面，不发送按键。").font(.caption).foregroundStyle(.secondary)
+                Text(L("点击键帽只模拟画面，不发送按键。", "Click a key to preview the effect. No keystrokes are sent.")).font(.caption).foregroundStyle(.secondary)
             }
         }.background(PreviewVisibility {visible=$0}).onDisappear {visible=false}
         .onChange(of:model.preferences.ambientPreset){_,_ in events=[];reactiveAnimating=false;settleAt = .distantPast}

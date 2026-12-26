@@ -49,21 +49,28 @@ enum RunningStyle: String, CaseIterable, Identifiable {
     case classic, wave, pulse, ripple, comet
     var id: String { rawValue }
     func title(_ count: Int) -> String {
-        let names: [RunningStyle:[String]] = [
-            .classic:["经典外圈","经典双区","等距上行","斜线平移"],
-            .wave:["柔光环浪","上下交叠","错峰潮汐","四排柔浪"],
-            .pulse:["环形心跳","双区呼应","三拍律动","四拍轮动"],
-            .ripple:["中心涟漪","双心涟漪","斜向涟漪","水波横移"],
-            .comet:["流星拖尾","双星环绕","三道流光","四道星轨"]]
-        return names[self]![max(0,min(3,count-1))]
+        let names: [String]
+        switch self {
+        case .classic:
+            names = [L("经典外圈", "Outer Ring"), L("经典双区", "Dual Zones"), L("等距上行", "Rising Steps"), L("斜线平移", "Diagonal Sweep")]
+        case .wave:
+            names = [L("柔光环浪", "Soft Ring"), L("上下交叠", "Two Waves"), L("错峰潮汐", "Staggered Tide"), L("四排柔浪", "Four Waves")]
+        case .pulse:
+            names = [L("环形心跳", "Heartbeat"), L("双区呼应", "Paired Pulse"), L("三拍律动", "Three Beats"), L("四拍轮动", "Four Beats")]
+        case .ripple:
+            names = [L("中心涟漪", "Center Ripple"), L("双心涟漪", "Twin Ripples"), L("斜向涟漪", "Diagonal Ripple"), L("水波横移", "Drifting Ripple")]
+        case .comet:
+            names = [L("流星拖尾", "Comet Tail"), L("双星环绕", "Twin Orbits"), L("三道流光", "Three Trails"), L("四道星轨", "Four Orbits")]
+        }
+        return names[max(0, min(3, count - 1))]
     }
     var detail: String {
         switch self {
-        case .classic:return "保留原有分组、轨迹和间距。"
-        case .wave:return "宽柔波峰带着缓急变化，明暗像潮汐一样起伏。"
-        case .pulse:return "主拍与轻拍交替，各组按节奏依次呼应。"
-        case .ripple:return "光从不同位置向外扩散，形成相互交叠的涟漪。"
-        case .comet:return "亮点加速、减速穿行，留下渐渐消散的长拖尾。"
+        case .classic:return L("保留原有分组、轨迹和间距。", "Keeps the original groups, paths, and spacing.")
+        case .wave:return L("宽柔波峰带着缓急变化，明暗像潮汐一样起伏。", "Broad waves brighten and fade at varying speeds.")
+        case .pulse:return L("主拍与轻拍交替，各组按节奏依次呼应。", "Strong and soft beats alternate as the groups light up in sequence.")
+        case .ripple:return L("光从不同位置向外扩散，形成相互交叠的涟漪。", "Overlapping ripples spread from different starting points.")
+        case .comet:return L("亮点加速、减速穿行，留下渐渐消散的长拖尾。", "Bright points speed up and slow down, leaving long, fading trails.")
         }
     }
     static func defaultFor(_ count:Int)->RunningStyle { count==1 ? .comet:count>=4 ? .ripple:.wave }
@@ -171,21 +178,34 @@ struct AnimatedKeyboardDiagram: View {
         TimelineView(.animation(minimumInterval:1/20,paused:!PreviewAnimationPolicy.shouldAnimate(visible:visible,healthy:healthy,frameCount:store.plan?.frames?.count ?? 0))) { context in
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Label(healthy && store.plan?.demo==true ? "演示中":healthy ? "实时灯效":"灯光预览",systemImage:"waveform.path").foregroundStyle(.cyan)
+                    Label(healthy && store.plan?.demo==true ? L("演示中", "Demo"):healthy ? L("实时灯效", "Live lighting"):L("灯光预览", "Lighting preview"),systemImage:"waveform.path").foregroundStyle(.cyan)
                     Spacer()
                     Text(title).foregroundStyle(.secondary)
                 }.font(.caption)
                 FunctionalKeyboardCanvas(plan:healthy ? store.plan:nil,date:context.date)
                     .frame(height:190)
-                Text(healthy ? "显示实际发送帧；硬件刷新与省电状态可能略有差异。":"灯光未运行或数据过期")
+                Text(healthy ? L("显示实际发送帧；硬件刷新与省电状态可能略有差异。", "Showing sent frames. Hardware refresh and power saving can affect the result."):L("灯光未运行或数据过期", "Lighting is off or data is stale"))
                     .font(.caption2).foregroundStyle(.secondary)
             }.padding(14).background(.black.opacity(0.22),in:RoundedRectangle(cornerRadius:12))
         }.background(PreviewVisibility { visible=$0;if $0 && enabled {store.start()} else {store.stop()} }).onDisappear { visible=false;store.stop() }.onChange(of:enabled) {_,value in if value && visible {store.start()} else {store.stop()}}
     }
     private var title: String {
-        guard healthy,let p=store.plan else { return "示意图待更新" }
-        if p.mode=="running" { return "\(p.taskCount ?? 0) 个任务 · \((RunningStyle(rawValue:p.style ?? "") ?? .classic).title(p.taskCount ?? 1))" }
-        return ["complete-wave":"结束绿光上涌","complete-settle":"结束确认","reset-flash":"重置快闪","reset-glow":"重置收尾","brightness-test":"白光自检","idle":"等待任务","attention":"需要关注"][p.mode ?? ""] ?? "状态灯光"
+        guard healthy,let p=store.plan else { return L("示意图待更新", "Waiting for data") }
+        if p.mode == "running" {
+            let count = p.taskCount ?? 0
+            let name = (RunningStyle(rawValue: p.style ?? "") ?? .classic).title(count)
+            return L("\(count) 个任务 · \(name)", "\(count) \(count == 1 ? "task" : "tasks") · \(name)")
+        }
+        switch p.mode {
+        case "complete-wave": return L("结束绿光上涌", "Completion wave")
+        case "complete-settle": return L("结束确认", "Turn complete")
+        case "reset-flash": return L("重置快闪", "Reset flash")
+        case "reset-glow": return L("重置收尾", "Reset glow")
+        case "brightness-test": return L("白光自检", "White light test")
+        case "idle": return L("等待任务", "Idle")
+        case "attention": return L("需要关注", "Needs attention")
+        default: return L("状态灯光", "Status lights")
+        }
     }
 }
 
@@ -215,7 +235,7 @@ struct FunctionalKeyboardCanvas:View {
             cap("−","86",CGRect(x:left+114,y:top,width:w,height:h))
             cap("+","87",CGRect(x:left+114,y:top+30,width:w,height:56))
             cap("↵","88",CGRect(x:left+114,y:top+90,width:w,height:56))
-            context.draw(Text("F1–F10 · 额度\nLogo · 提醒\n小键盘 · 任务进度").font(.system(size:11)).foregroundColor(.secondary),at:CGPoint(x:max(300,size.width-100),y:110))
-        }.accessibilityLabel("键盘状态示意图：F1 至 F10 显示额度，Logo 显示提醒，小键盘显示任务进度")
+            context.draw(Text(L("F1–F10 · 额度\nLogo · 提醒\n小键盘 · 任务进度", "F1–F10 · Quota\nLogo · Alerts\nNumpad · Tasks")).font(.system(size:11)).foregroundColor(.secondary),at:CGPoint(x:max(300,size.width-100),y:110))
+        }.accessibilityLabel(L("键盘状态示意图：F1 至 F10 显示额度，Logo 显示提醒，小键盘显示任务进度", "Keyboard diagram. F1 to F10 show quota, the logo shows alerts, and the number pad shows task progress."))
     }
 }

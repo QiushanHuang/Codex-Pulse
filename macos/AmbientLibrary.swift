@@ -13,7 +13,7 @@ struct AmbientLibraryPage: View {
     @State private var confirmingPreset = false
     @State private var restoringPreset = false
     private let catalog = AmbientCatalog.shared
-    private let groups = [("all", "全部"), ("gkeys", "G1–G5 联动"), ("static", "静态"), ("loop", "循环"), ("zones", "分区"), ("reactive", "交互")]
+    private var groups: [(String, String)] { AmbientCatalog.categories }
     private var current: AmbientPreset? { catalog.presets.first { $0.id == model.preferences.ambientPreset } }
     private var currentIsCustomized: Bool {
         guard let current else { return true }
@@ -49,15 +49,15 @@ struct AmbientLibraryPage: View {
             let editorWidth = max(300, geometry.size.width - 48 - browserWidth - 20)
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Button(action: onBack) { Label("联动规则", systemImage: "chevron.left") }.buttonStyle(.plain)
+                    Button(action: onBack) { Label(L("联动规则", "Lighting Rules"), systemImage: "chevron.left") }.buttonStyle(.plain)
                     Spacer()
-                    Text(model.deviceReady && model.lighting && model.preferences.ambientEnabled ? "更改自动保存 · 等待设备应用" : "离线设计 · 保存到当前配置")
+                    Text(model.deviceReady && model.lighting && model.preferences.ambientEnabled ? L("更改自动保存 · 等待设备应用", "Saved automatically · Pending on keyboard") : L("离线设计 · 保存到当前配置", "Offline design · Saved to current profile"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(alignment: .center) {
-                    Text("灯效工作室").font(.title.bold())
+                    Text(L("灯效工作室", "Lighting Studio")).font(.title.bold())
                     Spacer()
-                    Toggle("应用非功能区灯效", isOn: Binding(get: { model.preferences.ambientEnabled }, set: { model.setPreference(\.ambientEnabled, $0) }))
+                    Toggle(L("应用非功能区灯效", "Ambient lighting"), isOn: Binding(get: { model.preferences.ambientEnabled }, set: { model.setPreference(\.ambientEnabled, $0) }))
                         .toggleStyle(.switch).fixedSize()
                 }
                 HStack(alignment: .top, spacing: 20) {
@@ -66,14 +66,14 @@ struct AmbientLibraryPage: View {
                 }.frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .confirmationDialog(restoringPreset ? "恢复此预设？" : "切换灯效预设？", isPresented: $confirmingPreset) {
-            Button(restoringPreset ? "恢复预设" : "切换预设", role: .destructive) {
+        .confirmationDialog(restoringPreset ? L("恢复此预设？", "Restore this preset?") : L("切换灯效预设？", "Switch lighting presets?"), isPresented: $confirmingPreset) {
+            Button(restoringPreset ? L("恢复预设", "Restore preset") : L("切换预设", "Switch preset"), role: .destructive) {
                 if let pendingPreset { select(pendingPreset) }
                 pendingPreset = nil
             }
-            Button("取消", role: .cancel) { pendingPreset = nil }
+            Button(L("取消", "Cancel"), role: .cancel) { pendingPreset = nil }
         } message: {
-            Text("当前的色板、亮度布局、时长和分区调整将被预设值替换，无法自动恢复。")
+            Text(L("当前的色板、亮度布局、时长和分区调整将被预设值替换，无法自动恢复。", "This replaces your palette, brightness layout, timing, and zone adjustments with the preset defaults. You can’t undo this change."))
         }
     }
 
@@ -82,33 +82,33 @@ struct AmbientLibraryPage: View {
             let pageSize = PresetPagination.pageSize(availableHeight: geometry.size.height - 180)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("预设").font(.headline)
+                    Text(L("预设", "Presets")).font(.headline)
                     Text("\(filtered.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer()
-                    Button { locateCurrent() } label: { Label("定位当前", systemImage: "scope") }
+                    Button { locateCurrent() } label: { Label(L("定位当前", "Show current"), systemImage: "scope") }
                         .buttonStyle(.plain).font(.caption).foregroundStyle(model.desktopPreferences.style.accent).disabled(current == nil)
-                        .help(current.map { "定位当前预设：\($0.name)" } ?? "当前预设不可用")
+                        .help(current.map { L("定位当前预设：\($0.name)", "Show current preset (\($0.name))") } ?? L("当前预设不可用", "Current preset unavailable"))
                 }.frame(height: 20)
                 HStack(spacing: 7) {
                     Button { searchFocused = true } label: { Image(systemName: "magnifyingglass") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("搜索预设")
-                        .keyboardShortcut("f", modifiers: .command).help("搜索预设  ⌘F")
-                    TextField("查找名称、颜色或效果", text: $query).textFieldStyle(.plain)
+                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("搜索预设", "Search presets"))
+                        .keyboardShortcut("f", modifiers: .command).help(L("搜索预设  ⌘F", "Search presets  ⌘F"))
+                    TextField(L("查找名称、颜色或效果", "Search name, color, or effect"), text: $query).textFieldStyle(.plain)
                         .focused($searchFocused).onExitCommand { if query.isEmpty { searchFocused = false } else { query = "" } }
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel("清除预设搜索").foregroundStyle(.secondary)
+                            .buttonStyle(.plain).accessibilityLabel(L("清除预设搜索", "Clear preset search")).foregroundStyle(.secondary)
                     }
                 }.font(.callout).padding(.horizontal, 9).frame(height: 32)
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
-                Picker("分类", selection: $category) {
+                Picker(L("分类", "Category"), selection: $category) {
                     ForEach(groups, id: \.0) { id, title in Text(title).tag(id) }
                 }.pickerStyle(.menu).frame(height: 24)
                 if filtered.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.secondary)
-                        Text("没有匹配的预设").font(.callout)
-                        Button("清除筛选") { query = ""; category = "all" }
+                        Text(L("没有匹配的预设", "No matching presets")).font(.callout)
+                        Button(L("清除筛选", "Clear filters")) { query = ""; category = "all" }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: 8) {
@@ -133,20 +133,20 @@ struct AmbientLibraryPage: View {
     private var pager: some View {
         HStack(spacing: 8) {
             Button { pagination.previous() } label: { Image(systemName: "chevron.left").frame(width: 22) }
-                .disabled(pagination.page == 0).accessibilityLabel("上一页预设")
+                .disabled(pagination.page == 0).accessibilityLabel(L("上一页预设", "Previous page of presets"))
             Spacer(minLength: 0)
             if pagination.pageCount > 0 {
                 Menu {
                     ForEach(0..<pagination.pageCount, id: \.self) { page in
-                        Button("第 \(page + 1) 页") { pagination.move(to: page) }
+                        Button(L("第 \(page + 1) 页", "Page \(page + 1)")) { pagination.move(to: page) }
                     }
                 } label: {
-                    Text("第 \(pagination.page + 1) / \(pagination.pageCount) 页").monospacedDigit()
-                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("预设页码，点击跳转")
-            } else { Text("0 个结果").font(.caption).foregroundStyle(.secondary) }
+                    Text(L("第 \(pagination.page + 1) / \(pagination.pageCount) 页", "Page \(pagination.page + 1) of \(pagination.pageCount)")).monospacedDigit()
+                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(L("预设页码，点击跳转", "Choose a preset page"))
+            } else { Text(L("0 个结果", "No results")).font(.caption).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
             Button { pagination.next() } label: { Image(systemName: "chevron.right").frame(width: 22) }
-                .disabled(pagination.pageCount == 0 || pagination.page >= pagination.pageCount - 1).accessibilityLabel("下一页预设")
+                .disabled(pagination.pageCount == 0 || pagination.page >= pagination.pageCount - 1).accessibilityLabel(L("下一页预设", "Next page of presets"))
         }.controlSize(.small)
     }
     private func locateCurrent() {
@@ -180,9 +180,9 @@ struct AmbientLibraryPage: View {
                 .background(selected ? model.desktopPreferences.style.accent.opacity(0.10) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? model.desktopPreferences.style.accent.opacity(0.65) : Color.primary.opacity(0.07), lineWidth: 1))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(preset.name + "，" + preset.description)
+        }.buttonStyle(.plain).accessibilityLabel(L("\(preset.name)，\(preset.description)", "\(preset.name). \(preset.description)"))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(preset.description + "。选择预设会应用其色板、布局、时长和分区设置。")
+            .help(L("\(preset.description)。选择预设会应用其色板、布局、时长和分区设置。", "\(preset.description) Selecting this preset applies its palette, layout, timing, and zone settings."))
     }
 
     private func editor(previewWidth: CGFloat) -> some View {
@@ -191,19 +191,19 @@ struct AmbientLibraryPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top) {
                         HStack(spacing: 7) {
-                            Text(current?.name ?? "当前灯效").font(.title3.weight(.semibold))
+                            Text(current?.name ?? L("当前灯效", "Current effect")).font(.title3.weight(.semibold))
                             if let current { PulseInfo(title:current.name,message:current.description) }
                         }
                         Spacer(minLength: 8)
-                        Button("恢复此预设…") {
+                        Button(L("恢复此预设…", "Restore preset…")) {
                             pendingPreset = current
                             restoringPreset = true
                             confirmingPreset = true
                         }.controlSize(.small).disabled(current == nil)
                     }
-                    Picker("预览来源", selection: $previewSource) {
-                        Text("设计预览").tag("design")
-                        Text("实机发送帧").tag("live")
+                    Picker(L("预览来源", "Preview source"), selection: $previewSource) {
+                        Text(L("设计预览", "Design")).tag("design")
+                        Text(L("实机发送帧", "Sent frames")).tag("live")
                     }.pickerStyle(.segmented)
                     if previewSource == "design" {
                         AmbientDesignPreview(model: model, previewWidth: previewWidth)
@@ -212,25 +212,25 @@ struct AmbientLibraryPage: View {
                                             expectedDeviceKey:model.selectedDeviceKey,previewWidth:previewWidth)
                     }
                     if !model.lighting && model.deviceReady {
-                        Button("开启键盘联动") { model.saveLighting(true) }
+                        Button(L("开启键盘联动", "Enable lighting")) { model.saveLighting(true) }
                     }
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 17) {
                     AmbientLowLightSettings(model:model)
                     Divider()
-                    Text("自由组合").font(.headline)
+                    Text(L("自由组合", "Customize")).font(.headline)
                     AmbientSettingsView(model: model, compactControls: true)
                     Divider()
                     HStack {
-                        Text("非功能区总亮度")
-                        PulseInfo(title:"非功能区亮度",message:"分区与总亮度相乘；功能区沿用自己的状态灯效。")
+                        Text(L("非功能区总亮度", "Ambient brightness"))
+                        PulseInfo(title:L("非功能区亮度", "Ambient brightness"),message:L("分区与总亮度相乘；功能区沿用自己的状态灯效。", "Zone brightness is multiplied by the overall brightness. Status keys keep their own lighting effects."))
                         Spacer()
                         Text("\(model.preferences.otherBrightness * 100, specifier: "%.0f")%").monospacedDigit()
                     }
                     Slider(value: Binding(get: { model.preferences.otherBrightness }, set: { model.setPreference(\.otherBrightness, $0) }), in: 0...1, step: 0.01) {
-                        Text("非功能区总亮度")
-                    }.labelsHidden().accessibilityLabel("非功能区总亮度")
+                        Text(L("非功能区总亮度", "Ambient brightness"))
+                    }.labelsHidden().accessibilityLabel(L("非功能区总亮度", "Ambient brightness"))
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }.workbenchCard(inset: 0)

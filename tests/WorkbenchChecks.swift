@@ -134,7 +134,11 @@ import SwiftUI
     static func sample() -> PulseSnapshot {
         var snapshot = DesktopFixture.providerSnapshot
         let now = snapshot.generatedAt
-        let titles = ["检查侧边栏在不同屏幕上的布局", "整理本周工作记录", "核对长时间运行任务的提醒", "汇总最近使用情况",
+        let titles = PulseL10n.english
+            ? ["Review sidebar placement across displays", "Prepare the weekly report", "Check alerts for long-running tasks",
+               "Summarize recent usage", "Update the desktop widget", "Parse dates in imported files",
+               "Archive the latest notes", "Verify keyboard navigation in Settings"]
+            : ["检查侧边栏在不同屏幕上的布局", "整理本周工作记录", "核对长时间运行任务的提醒", "汇总最近使用情况",
                       "更新桌面小组件", "处理导入文件的日期格式", "归档上一轮笔记", "验证设置窗口的键盘操作"]
         let statuses = ["waiting_input", "waiting_approval", "active", "active", "active", "failed", "completed", "completed"]
         snapshot.tasks = titles.indices.map { index in

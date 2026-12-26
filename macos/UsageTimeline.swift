@@ -5,7 +5,22 @@ import Charts
 @MainActor final class UsageTimelineLoader:ObservableObject {
     @Published private(set) var report:UsageHistoryReply?
     @Published private(set) var busy=false
-    @Published private(set) var error:String?
+    // Keep the cause, so a language change also updates an existing failure.
+    fileprivate enum Failure {
+        case range, account, preview, start, failed, timeout
+        var message: String {
+            switch self {
+            case .range: return L("结束时间必须晚于开始时间。", "The end time must be after the start time.")
+            case .account: return L("等待账号信息后即可查询历史。", "Waiting for account details to load history.")
+            case .preview: return L("当前预览未连接历史数据库。", "History is unavailable in this preview.")
+            case .start: return L("无法启动本地历史查询。", "Could not start a local history query.")
+            case .failed: return L("历史查询未完成，请重试；已有记录会保留。", "Could not load history. Your records are safe. Try again.")
+            case .timeout: return L("历史查询超时，请缩小时间范围后重试。", "History query timed out. Choose a shorter time range and try again.")
+            }
+        }
+    }
+    @Published private var failure: Failure?
+    var error: String? { failure?.message }
     private(set) var reportQuery: UsageQuery?
     private var timeout: Task<Void, Never>?
     private var child:Process?
@@ -22,11 +37,11 @@ import Charts
         cancel()
         let account = query.account, window = query.window, task = query.task
         if !query.canDisplay(reportQuery) { report = nil; reportQuery = nil }
-        error = nil
-        guard window.valid else {error="结束时间必须晚于开始时间。";return}
-        guard let account,!account.isEmpty else {error="等待账号信息后即可查询历史。";return}
+        failure = nil
+        guard window.valid else {failure = .range;return}
+        guard let account,!account.isEmpty else {failure = .account;return}
         guard let resources=Bundle.main.resourceURL,let python=Bundle.main.infoDictionary?["PulsePython"] as? String else {
-            error="当前预览未连接历史数据库。";return
+            failure = .preview;return
         }
         let process=Process(),output=Pipe(),request=revision
         process.executableURL=PulseRuntimePaths.resolve(python,resources:resources)
@@ -36,7 +51,7 @@ import Charts
         if !task.isEmpty {process.arguments! += ["--task",task]}
         process.standardOutput=output;process.standardError=FileHandle.nullDevice
         do {try process.run();child=process;busy=true}
-        catch {self.error="无法启动本地历史查询。";return}
+        catch {self.failure = .start;return}
         DispatchQueue.global(qos:.userInitiated).async {[weak self] in
             let data=output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
@@ -46,13 +61,13 @@ import Charts
                 self.timeout?.cancel();self.timeout=nil
                 self.busy=false;self.child=nil
                 if process.terminationStatus==0,let value {self.reportQuery=query;self.report=value}
-                else {self.error="历史查询未完成，请重试；已有记录会保留。"}
+                else {self.failure = .failed}
             }
         }
         timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(15)) } catch { return }
             guard let self,self.revision==request,self.busy else{return}
-            self.cancel();self.error="历史查询超时，请缩小时间范围后重试。"
+            self.cancel();self.failure = .timeout
         }
     }
 }
@@ -92,15 +107,15 @@ struct UsageTimelineView:View {
         return items.filter { $0.title.localizedCaseInsensitiveContains(needle) || $0.id.localizedCaseInsensitiveContains(needle) }
     }
     private var historyExplanation:String {
-        var message="Credit 为当前账号余额的观测变化，下降与补充独立记录，不能分摊任务费用。本机 Token 来自已记录任务的累计差值，不等于账号全部用量。仅统计完整落在所选时段内的相邻记录；首条累计值不计消耗，跨边界增量不插值。图表空白不代表零用量，可拖动选取时段或用按钮缩放。"
+        var message=L("Credit 为当前账号余额的观测变化，下降与补充独立记录，不能分摊任务费用。本机 Token 来自已记录任务的累计差值，不等于账号全部用量。仅统计完整落在所选时段内的相邻记录；首条累计值不计消耗，跨边界增量不插值。图表空白不代表零用量，可拖动选取时段或用按钮缩放。", "Pulse tracks decreases and increases in your credit balance separately. It cannot assign credit costs to tasks. Local tokens reflect changes in recorded task totals and may differ from account usage. Only pairs of consecutive readings inside this range count. The first reading sets the baseline. Gaps indicate missing data. Drag to select a range or use the zoom buttons.")
         if let report {
             if let since=report.accountRecordedFrom {
-                message += "\n\nCredit 记录始于 \(Date(timeIntervalSince1970:since).formatted(date:.abbreviated,time:.shortened))；更早的余额无法补录。监控暂停期间会留下采样间隔。"
+                message += L("\n\nCredit 记录始于 \(timelineDate(Date(timeIntervalSince1970:since)))；更早的余额无法补录。监控暂停期间会留下采样间隔。", "\n\nCredit history starts at \(timelineDate(Date(timeIntervalSince1970:since))). Earlier balances cannot be recovered. Pausing monitoring leaves gaps.")
             } else {
-                message += "\n\n尚无 Credit 历史；至少两次有效采样才能计算消耗。"
+                message += L("\n\n尚无 Credit 历史；至少两次有效采样才能计算消耗。", "\n\nNo credit history yet. At least two valid samples are needed to measure usage.")
             }
             if let since=report.taskRecordedFrom {
-                message += "\n\n本机 Token 记录始于 \(Date(timeIntervalSince1970:since).formatted(date:.abbreviated,time:.shortened))；既有会话仅恢复可读元数据范围内的记录。"
+                message += L("\n\n本机 Token 记录始于 \(timelineDate(Date(timeIntervalSince1970:since)))；既有会话仅恢复可读元数据范围内的记录。", "\n\nLocal token history starts at \(timelineDate(Date(timeIntervalSince1970:since))). Older sessions include only records available in their metadata.")
             }
         }
         return message
@@ -131,36 +146,36 @@ struct UsageTimelineView:View {
     private var timelineCard:some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
-                Label("时段分析",systemImage:"chart.xyaxis.line").font(.title3.weight(.semibold))
-                PulseInfo(title:"时段分析",message:historyExplanation)
+                Label(L("时段分析", "History"),systemImage:"chart.xyaxis.line").font(.title3.weight(.semibold))
+                PulseInfo(title:L("时段分析", "History"),message:historyExplanation)
                 Spacer()
                 if loader.busy {ProgressView().controlSize(.small)}
-                Button("刷新",systemImage:"arrow.clockwise") {
+                Button(L("刷新", "Refresh"),systemImage:"arrow.clockwise") {
                     if preset == "custom" { reload() } else { applyPreset(preset) }
                 }.disabled(loader.busy || !window.valid || fixture != nil)
             }
             timeControls
-            Picker("查看指标",selection:$metric) {
+            Picker(L("查看指标", "Metric"),selection:$metric) {
                 ForEach(UsageTimelineMetric.allCases) {Text($0.title).tag($0)}
             }.pickerStyle(.segmented)
             if metric == .quota {
-                Picker("额度窗口",selection:$quotaID) {
-                    Text(report?.quotas.first.map { "默认 · " + $0.label } ?? "默认额度窗口").tag("")
-                    ForEach(report?.quotas ?? []) {Text($0.label).tag($0.id)}
-                    if !quotaID.isEmpty,report?.quotas.contains(where:{$0.id==quotaID}) != true {Text("已选窗口 · 此时段暂无记录").tag(quotaID)}
+                Picker(L("额度窗口", "Quota window"),selection:$quotaID) {
+                    Text(report?.quotas.first.map { L("默认 · ", "Default · ") + PulseL10n.message($0.label) } ?? L("默认额度窗口", "Default window")).tag("")
+                    ForEach(report?.quotas ?? []) {Text(PulseL10n.message($0.label)).tag($0.id)}
+                    if !quotaID.isEmpty,report?.quotas.contains(where:{$0.id==quotaID}) != true {Text(L("已选窗口 · 此时段暂无记录", "Selected window · No data in range")).tag(quotaID)}
                 }.frame(maxWidth:340)
             }
             if metric == .tokens || metric == .tokenRate {
-                Picker("本机任务",selection:$taskID) {
-                    Text("所有已记录的本机任务").tag("")
+                Picker(L("本机任务", "Local tasks"),selection:$taskID) {
+                    Text(L("所有已记录的本机任务", "All recorded local tasks")).tag("")
                     ForEach(report?.tasks ?? []) {Text($0.title).tag($0.id)}
-                    if !taskID.isEmpty,report?.tasks.contains(where:{$0.id==taskID}) != true {Text("选中任务 · 此时段暂无记录").tag(taskID)}
+                    if !taskID.isEmpty,report?.tasks.contains(where:{$0.id==taskID}) != true {Text(L("选中任务 · 此时段暂无记录", "Selected task · No data in range")).tag(taskID)}
                 }.frame(maxWidth:480)
             }
             metrics
-            if let error=snapshot.historyError {Label(error,systemImage:"externaldrive.badge.exclamationmark").font(.caption).foregroundStyle(.orange)}
+            if let error=snapshot.historyError {Label(PulseL10n.message(error),systemImage:"externaldrive.badge.exclamationmark").font(.caption).foregroundStyle(.orange)}
             if let error = loader.error {
-                Label(error + (report != nil ? " 当前保留上次查询的图表。" : ""), systemImage: "exclamationmark.triangle")
+                Label(error + (report != nil ? L(" 当前保留上次查询的图表。", " Showing the previous chart.") : ""), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(workbenchAmber)
             }
             UsagePlot(metric: metric, points: metric.points(report, quotaID: quotaID), visibleWindow: visibleWindow,
@@ -176,22 +191,22 @@ struct UsageTimelineView:View {
     private var timeControls:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Picker("时间范围",selection:Binding(get:{preset},set:{applyPreset($0)})) {
-                    Text("近 1 小时").tag("1h");Text("近 6 小时").tag("6h");Text("近 24 小时").tag("24h")
-                    Text("近 7 天").tag("7d");Text("近 30 天").tag("30d");Text("自定义").tag("custom")
+                Picker(L("时间范围", "Time range"),selection:Binding(get:{preset},set:{applyPreset($0)})) {
+                    Text(L("近 1 小时", "Last hour")).tag("1h");Text(L("近 6 小时", "Last 6 hours")).tag("6h");Text(L("近 24 小时", "Last 24 hours")).tag("24h")
+                    Text(L("近 7 天", "Last 7 days")).tag("7d");Text(L("近 30 天", "Last 30 days")).tag("30d");Text(L("自定义", "Custom")).tag("custom")
                 }.frame(maxWidth:230)
                 Spacer()
-                Button {change(window.shifted(-0.5))} label:{Image(systemName:"chevron.left")}.help("向前查看半个时段").accessibilityLabel("前一时段")
-                Button {change(window.zoom(0.5))} label:{Image(systemName:"plus.magnifyingglass")}.help("放大时间范围").accessibilityLabel("放大时间范围")
-                Button {change(window.zoom(2))} label:{Image(systemName:"minus.magnifyingglass")}.help("缩小时间范围").accessibilityLabel("缩小时间范围")
-                Button {change(window.shifted(0.5))} label:{Image(systemName:"chevron.right")}.help("向后查看半个时段").accessibilityLabel("后一时段")
+                Button {change(window.shifted(-0.5))} label:{Image(systemName:"chevron.left")}.help(L("向前查看半个时段", "Move back half a period")).accessibilityLabel(L("前一时段", "Previous period"))
+                Button {change(window.zoom(0.5))} label:{Image(systemName:"plus.magnifyingglass")}.help(L("放大时间范围", "Zoom in")).accessibilityLabel(L("放大时间范围", "Zoom in"))
+                Button {change(window.zoom(2))} label:{Image(systemName:"minus.magnifyingglass")}.help(L("缩小时间范围", "Zoom out")).accessibilityLabel(L("缩小时间范围", "Zoom out"))
+                Button {change(window.shifted(0.5))} label:{Image(systemName:"chevron.right")}.help(L("向后查看半个时段", "Move forward half a period")).accessibilityLabel(L("后一时段", "Next period"))
             }
             if preset == "custom" {
                 ViewThatFits(in:.horizontal) {
-                    HStack {dateInput("开始",isStart:true);dateInput("结束",isStart:false)}
-                    VStack(alignment:.leading) {dateInput("开始",isStart:true);dateInput("结束",isStart:false)}
+                    HStack {dateInput(L("开始", "Start"),isStart:true);dateInput(L("结束", "End"),isStart:false)}
+                    VStack(alignment:.leading) {dateInput(L("开始", "Start"),isStart:true);dateInput(L("结束", "End"),isStart:false)}
                 }
-                if !window.valid {Text("结束时间必须晚于开始时间。").font(.caption).foregroundStyle(.orange)}
+                if !window.valid {Text(UsageTimelineLoader.Failure.range.message).font(.caption).foregroundStyle(.orange)}
             }
         }
     }
@@ -203,10 +218,10 @@ struct UsageTimelineView:View {
     private func amount(_ value:Double?,suffix:String="")->String {value.map{PulseUsageFormat.compact($0)+suffix} ?? "—"}
     private var metrics:some View {
         HStack(alignment:.top,spacing:20) {
-            metricCell("Credit 观测消耗",amount(report?.credit.decreased,suffix:" cr"),tint:theme.companion)
-            metricCell("Credit 补充 / 上调",amount(report?.credit.increased,suffix:" cr"),tint:theme.accent)
-            metricCell(query.task.isEmpty ? "时段 Token 增量" : "选中任务 Token 增量",amount(report?.tokens),tint:.primary)
-            metricCell("平均 Token / 分钟",amount(report?.tokenPerMinute),tint:.primary)
+            metricCell(L("Credit 观测消耗", "Credit decrease"),amount(report?.credit.decreased,suffix:" cr"),tint:theme.companion)
+            metricCell(L("Credit 补充 / 上调", "Credit increase"),amount(report?.credit.increased,suffix:" cr"),tint:theme.accent)
+            metricCell(query.task.isEmpty ? L("时段 Token 增量", "Tokens in range") : L("选中任务 Token 增量", "Selected task tokens"),amount(report?.tokens),tint:.primary)
+            metricCell(L("平均 Token / 分钟", "Avg. tokens/min"),amount(report?.tokenPerMinute),tint:.primary)
         }
     }
     private func metricCell(_ label:String,_ value:String,tint:Color)->some View {
@@ -219,25 +234,25 @@ struct UsageTimelineView:View {
         let tasks = filteredTasks
         return VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("任务消耗与速度").font(.headline)
-                PulseInfo(title:"任务消耗与速度",message:"点击任务可查看其时间分布。任务速度为时段内已记录增量除以首末采样间隔，包含等待和空闲；单次采样显示 —。图表速度按时间桶内已记录的增量折算为每分钟。")
+                Text(L("任务消耗与速度", "Task usage and rate")).font(.headline)
+                PulseInfo(title:L("任务消耗与速度", "Task usage and rate"),message:L("点击任务可查看其时间分布。任务速度为时段内已记录增量除以首末采样间隔，包含等待和空闲；单次采样显示 —。图表速度按时间桶内已记录的增量折算为每分钟。", "Select a task to see usage over time. The average rate uses all tokens added between the first and last samples, including idle time. A single sample shows a dash. The chart shows each interval’s rate in tokens per minute."))
                 Spacer()
-                TextField("搜索名称或会话 ID",text:$taskSearch).textFieldStyle(.roundedBorder).frame(maxWidth:220)
-                    .accessibilityLabel("搜索任务名称或会话 ID").onExitCommand { taskSearch = "" }
+                TextField(L("搜索名称或会话 ID", "Search name or session ID"),text:$taskSearch).textFieldStyle(.roundedBorder).frame(maxWidth:220)
+                    .accessibilityLabel(L("搜索任务名称或会话 ID", "Search by task name or session ID")).onExitCommand { taskSearch = "" }
             }
             HStack {
-                Text("本机任务").frame(maxWidth:.infinity,alignment:.leading)
-                Text("时段增量").frame(width:94,alignment:.trailing)
-                Text("Token / 分钟").frame(width:105,alignment:.trailing)
+                Text(L("本机任务", "Local tasks")).frame(maxWidth:.infinity,alignment:.leading)
+                Text(L("时段增量", "Tokens added")).frame(width:94,alignment:.trailing)
+                Text(L("Token / 分钟", "Tokens/min")).frame(width:105,alignment:.trailing)
             }.font(.caption).foregroundStyle(.secondary)
             if tasks.isEmpty {
                 if !taskSearch.isEmpty {
                     HStack {
-                        Text("没有匹配的任务").font(.callout).foregroundStyle(.secondary)
-                        Button("清除搜索") { taskSearch = "" }
+                        Text(L("没有匹配的任务", "No matching tasks")).font(.callout).foregroundStyle(.secondary)
+                        Button(L("清除搜索", "Clear search")) { taskSearch = "" }
                     }
                 } else {
-                    Text("此时段尚无任务 Token 记录。").font(.callout).foregroundStyle(.secondary)
+                    Text(L("此时段尚无任务 Token 记录。", "No task tokens recorded for this period.")).font(.callout).foregroundStyle(.secondary)
                 }
             }
             ForEach(Array(tasks.prefix(50))) {task in
@@ -245,24 +260,24 @@ struct UsageTimelineView:View {
                     Button {taskID=task.id;metric = .tokens} label:{
                         VStack(alignment:.leading,spacing:4) {
                             Text(task.title).font(.callout).lineLimit(1)
-                            Text("\(task.samples) 次记录 · \(timelineTime(task.firstAt))—\(timelineTime(task.lastAt))\(task.adjustments>0 ? " · 计数已校正":"")")
+                            Text(L("\(task.samples) 次记录 · \(timelineTime(task.firstAt))—\(timelineTime(task.lastAt))\(task.adjustments>0 ? " · 计数已校正":"")", "\(task.samples) \(task.samples == 1 ? "sample" : "samples") · \(timelineTime(task.firstAt))–\(timelineTime(task.lastAt))\(task.adjustments > 0 ? " · Corrected count" : "")"))
                                 .font(.system(size:10)).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("查看该任务的 Token 时间分布")
+                    }.buttonStyle(.plain).help(L("查看该任务的 Token 时间分布", "View token usage for this task over time"))
                     Text(amount(task.tokens)).monospacedDigit().frame(width:94,alignment:.trailing)
                     Text(amount(task.perMinute)).monospacedDigit().frame(width:105,alignment:.trailing)
                 }.padding(.vertical,5)
             }
-            if tasks.count>50 {Text("显示前 50 项；可搜索指定任务。").font(.caption).foregroundStyle(.secondary)}
+            if tasks.count>50 {Text(L("显示前 50 项；可搜索指定任务。", "Showing the first 50 tasks. Search to find another task.")).font(.caption).foregroundStyle(.secondary)}
         }
     }
     private func timelineTime(_ value: Double) -> String {
         let date = Date(timeIntervalSince1970: value)
-        let format = Date.FormatStyle.dateTime.locale(Locale(identifier: "zh_CN")).hour().minute()
+        let format = Date.FormatStyle.dateTime.locale(PulseL10n.locale).hour().minute()
         return date.formatted(Calendar.current.isDate(visibleWindow.start, inSameDayAs: visibleWindow.end) ? format : format.month().day())
     }
     private func timelineDate(_ date: Date) -> String {
-        date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).year().month().day().hour().minute())
+        date.formatted(.dateTime.locale(PulseL10n.locale).year().month().day().hour().minute())
     }
     private func applyPreset(_ value:String) {
         preset=value
@@ -295,23 +310,23 @@ private struct UsagePlot: View {
                 Text(metric.unit).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if let hover,let point=points.closest(to: hover.timeIntervalSince1970) {
-                    Text("\(point.date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).month().day().hour().minute().second())) · \(amount(point.value)) \(metric.unit)")
+                    Text("\(point.date.formatted(.dateTime.locale(PulseL10n.locale).month().day().hour().minute().second())) · \(amount(point.value)) \(metric.unit)")
                         .font(.caption).monospacedDigit().lineLimit(1)
                 }
             }.frame(minHeight:18)
             Chart {
                 ForEach(points) {point in
                     if metric.bars {
-                        BarMark(x:.value("时间",point.date),y:.value(metric.unit,point.value), width: .fixed(min(12, max(1.5, 410 / CGFloat(max(1, points.count))))))
+                        BarMark(x:.value(L("时间", "Time"),point.date),y:.value(metric.unit,point.value), width: .fixed(min(12, max(1.5, 410 / CGFloat(max(1, points.count))))))
                             .foregroundStyle(metric == .creditDrop ? theme.companion:theme.accent)
                     } else {
-                        LineMark(x:.value("时间",point.date),y:.value(metric.unit,point.value),series:.value("采样段",point.segment))
+                        LineMark(x:.value(L("时间", "Time"),point.date),y:.value(metric.unit,point.value),series:.value(L("采样段", "Sample segment"),point.segment))
                             .foregroundStyle(metric == .creditBalance ? theme.companion:theme.accent).lineStyle(StrokeStyle(lineWidth:2))
-                        if points.count<40 {PointMark(x:.value("时间",point.date),y:.value(metric.unit,point.value)).symbolSize(16).foregroundStyle(metric == .creditBalance ? theme.companion:theme.accent)}
+                        if points.count<40 {PointMark(x:.value(L("时间", "Time"),point.date),y:.value(metric.unit,point.value)).symbolSize(16).foregroundStyle(metric == .creditBalance ? theme.companion:theme.accent)}
                     }
                 }
-                if let hover, let point = points.closest(to: hover.timeIntervalSince1970) {RuleMark(x:.value("查看时间",point.date)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(StrokeStyle(dash:[3,3]))}
-                if let a=dragStart,let b=dragEnd {RectangleMark(xStart:.value("开始",min(a,b)),xEnd:.value("结束",max(a,b))).foregroundStyle(.cyan.opacity(0.12))}
+                if let hover, let point = points.closest(to: hover.timeIntervalSince1970) {RuleMark(x:.value(L("查看时间", "Inspected time"),point.date)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(StrokeStyle(dash:[3,3]))}
+                if let a=dragStart,let b=dragEnd {RectangleMark(xStart:.value(L("开始", "Start"),min(a,b)),xEnd:.value(L("结束", "End"),max(a,b))).foregroundStyle(.cyan.opacity(0.12))}
             }
             .chartXScale(domain:visibleWindow.start...max(visibleWindow.end,visibleWindow.start.addingTimeInterval(1)))
             .chartYScale(domain:yDomain)
@@ -353,9 +368,9 @@ private struct UsagePlot: View {
                 }
             }
             .frame(height:220)
-            .overlay {if points.isEmpty {Text(busy ? "正在查询…":"此时段暂无可绘制的记录").font(.callout).foregroundStyle(.secondary).allowsHitTesting(false)}}
-            .accessibilityLabel(metric.title+"时间趋势")
-            if gaps > 0 {Text("所选时段包含较长采样间隔，Credit 下降保留为区间观测，不推测其发生时刻或实时速度。").font(.caption).foregroundStyle(.orange)}
+            .overlay {if points.isEmpty {Text(busy ? L("正在查询…", "Loading…"):L("此时段暂无可绘制的记录", "No samples for this period")).font(.callout).foregroundStyle(.secondary).allowsHitTesting(false)}}
+            .accessibilityLabel(metric.title+L("时间趋势", " over time"))
+            if gaps > 0 {Text(L("所选时段包含较长采样间隔，Credit 下降保留为区间观测，不推测其发生时刻或实时速度。", "This range includes long gaps. Credit decreases are recorded for the entire interval. Their exact timing and rates are unknown.")).font(.caption).foregroundStyle(.orange)}
         }
     }
     private var yDomain:ClosedRange<Double> {

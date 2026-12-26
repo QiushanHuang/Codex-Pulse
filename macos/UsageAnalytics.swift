@@ -10,9 +10,9 @@ enum SidebarTokenPeriod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .today: return "今日"
-        case .month: return "本月"
-        case .total: return "累计"
+        case .today: return L("今日", "Today")
+        case .month: return L("本月", "Month")
+        case .total: return L("累计", "All time")
         }
     }
 }
@@ -114,7 +114,7 @@ struct UsagePeriodRow:Identifiable {
 enum UsagePeriod:String,CaseIterable,Identifiable {
     case daily,weekly
     var id:String {rawValue}
-    var title:String {self == .daily ? "每天":"每周"}
+    var title:String {self == .daily ? L("每天", "Daily"):L("每周", "Weekly")}
     func rows(usage:AccountUsage?,now:Date=Date(),calendar input:Calendar = .current)->[UsagePeriodRow] {
         let index = UsageDayIndex(usage: usage, now: now, calendar: input)
         return (0..<(self == .daily ? 14 : 8)).map { index.row(self, offset: $0) }
@@ -131,15 +131,15 @@ struct AccountUsageSummary:View {
         let index = UsageDayIndex(usage: snapshot.usage, now: .now, calendar: .current)
         VStack(alignment:.leading,spacing:5) {
             if showsFreshness && stale {
-                Text("用量待更新").font(.caption).foregroundStyle(.orange)
+                Text(L("用量待更新", "Usage out of date")).font(.caption).foregroundStyle(.orange)
             }
             HStack(spacing:compact ? 12:24) {
-                metric("今日 Token",row:index.row(.daily))
+                metric(L("今日 Token", "Tokens today"),row:index.row(.daily))
                 Divider()
-                metric("本周 Token",row:index.row(.weekly))
+                metric(L("本周 Token", "This week"),row:index.row(.weekly))
             }.foregroundStyle(stale ? Color.secondary : Color.primary)
         }.fixedSize(horizontal:false,vertical:true)
-            .help("账号用量来自服务每日记录，本周从周一开始；未返回日期不填零。\(stale ? "当前为历史采样。":"")")
+            .help(L("账号用量来自服务每日记录，本周从周一开始；未返回日期不填零。\(stale ? "当前为历史采样。":"")", "Account usage comes from daily reports. Weeks start on Monday. Missing days are excluded.\(stale ? " Showing previous readings." : "")"))
     }
     private func metric(_ title:String,row:UsagePeriodRow)->some View {
         VStack(alignment:.leading,spacing:compact ? 3:6) {
@@ -147,7 +147,7 @@ struct AccountUsageSummary:View {
             Text(row.formattedTokens).font(.system(size:compact ? 17:28,weight:.semibold,design:.rounded)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.65)
             if !compact && row.reportedDays < row.expectedDays {
-                Text("已报告 \(row.reportedDays)/\(row.expectedDays) 天").font(.caption).foregroundStyle(.secondary)
+                Text(L("已报告 \(row.reportedDays)/\(row.expectedDays) 天", "Days: \(row.reportedDays)/\(row.expectedDays)")).font(.caption).foregroundStyle(.secondary)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -167,51 +167,52 @@ struct AccountUsageHistory: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 5) {
-                    Text("账号 Token 用量").font(.headline)
-                    PulseInfo(title: "账号 Token 用量", message: "用量来自服务返回的每日记录。周一至周日合计，仅计入已报告日期。账号 Token 与本机记录的时段增量分别统计。")
+                    Text(L("账号 Token 用量", "Account token usage")).font(.headline)
+                    PulseInfo(title: L("账号 Token 用量", "Account token usage"), message: L("用量来自服务返回的每日记录。周一至周日合计，仅计入已报告日期。账号 Token 与本机记录的时段增量分别统计。", "Weekly totals run from Monday to Sunday and include only reported days. Account usage is separate from local token changes over time."))
                     Spacer()
                     if let at = snapshot.usageAt, at > 0 {
-                        Text("采样于 \(Date(timeIntervalSince1970: at), format: .dateTime.month().day().hour().minute())")
+                        let sampleDate = Date(timeIntervalSince1970: at).formatted(.dateTime.locale(PulseL10n.locale).month().day().hour().minute())
+                        Text(L("采样于 \(sampleDate)", "Sampled \(sampleDate)"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if let error = snapshot.usageError {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(workbenchAmber)
+                    Label(PulseL10n.message(error), systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(workbenchAmber)
                 } else if !running || snapshot.usageStale {
-                    Label("用量待更新 · 上次采样", systemImage: "clock").font(.callout).foregroundStyle(workbenchAmber)
+                    Label(L("用量待更新 · 上次采样", "Usage out of date · Last sample"), systemImage: "clock").font(.callout).foregroundStyle(workbenchAmber)
                 }
                 AccountUsageSummary(snapshot: snapshot, showsFreshness: false, running: running)
             }.workbenchCard()
 
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text(period == .daily ? "近 14 天" : "近 8 周").font(.title3.weight(.semibold))
+                    Text(period == .daily ? L("近 14 天", "Last 14 days") : L("近 8 周", "Last 8 weeks")).font(.title3.weight(.semibold))
                     Spacer()
-                    Picker("统计周期", selection: $period) {
+                    Picker(L("统计周期", "Period"), selection: $period) {
                         ForEach(UsagePeriod.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("统计周期")
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel(L("统计周期", "Period"))
                 }
                 if rows.contains(where: { $0.tokens != nil }) {
                     HStack(spacing: 8) {
                         Text(selected.label).foregroundStyle(.secondary)
-                        Text(selected.tokens.map { "\($0.formatted()) tokens" } ?? "用量未提供").fontWeight(.semibold)
+                        Text(selected.tokens.map { "\($0.formatted()) tokens" } ?? L("用量未提供", "Usage unavailable")).fontWeight(.semibold)
                         if period == .weekly {
-                            Text("已报告 \(selected.reportedDays)/\(selected.expectedDays) 天").foregroundStyle(.secondary)
+                            Text(L("已报告 \(selected.reportedDays)/\(selected.expectedDays) 天", "Days reported: \(selected.reportedDays)/\(selected.expectedDays)")).foregroundStyle(.secondary)
                         }
                     }.font(.callout.monospacedDigit())
                     periodChart(Array(rows.reversed()), selected: selected)
                         .frame(height: 165)
                 } else {
-                    Text("这个时段还没有可用的账号记录。").font(.callout).foregroundStyle(.secondary)
+                    Text(L("这个时段还没有可用的账号记录。", "No account usage for this period.")).font(.callout).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 110)
                 }
                 Divider()
-                DisclosureGroup(period == .daily ? "每日明细" : "每周明细", isExpanded: $showsDetails) {
+                DisclosureGroup(period == .daily ? L("每日明细", "Daily details") : L("每周明细", "Weekly details"), isExpanded: $showsDetails) {
                     Grid(alignment: .leading, horizontalSpacing: 30, verticalSpacing: 8) {
                         GridRow {
-                            Text("日期")
-                            Text("已报告天数")
-                            Text("Token").gridColumnAlignment(.trailing)
+                            Text(L("日期", "Date"))
+                            Text(L("已报告天数", "Days reported"))
+                            Text(L("Token", "Tokens")).gridColumnAlignment(.trailing)
                         }.foregroundStyle(.secondary)
                         ForEach(rows) { row in
                             GridRow {
@@ -230,21 +231,21 @@ struct AccountUsageHistory: View {
         let tint: Color = !running || snapshot.usageStale ? .secondary : theme.accent
         return Chart(rows) { row in
             if let tokens = row.tokens, tokens > 0 {
-                BarMark(x: .value("日期", row.id), y: .value("Token", Double(tokens)), width: .ratio(0.63))
+                BarMark(x: .value(L("日期", "Date"), row.id), y: .value(L("Token", "Tokens"), Double(tokens)), width: .ratio(0.63))
                     .foregroundStyle(tint.opacity(selected.id == row.id ? 1 : 0.50))
                     .cornerRadius(3)
                     .annotation(position: .top, spacing: 2) {
                         if period == .weekly && row.reportedDays < row.expectedDays {
-                            Text("\(row.reportedDays)/\(row.expectedDays) 天").font(.caption2).foregroundStyle(.secondary)
+                            Text(L("\(row.reportedDays)/\(row.expectedDays) 天", "\(row.reportedDays)/\(row.expectedDays) days")).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
             } else {
-                PointMark(x: .value("日期", row.id), y: .value("Token", 0))
+                PointMark(x: .value(L("日期", "Date"), row.id), y: .value(L("Token", "Tokens"), 0))
                     .symbol {
                         if row.tokens == 0 { Circle().fill(tint).frame(width: 5, height: 5) }
                         else { Text("—").font(.caption).foregroundStyle(.secondary) }
                     }
-                    .accessibilityValue(row.tokens == 0 ? "0 tokens" : "用量未提供")
+                    .accessibilityValue(row.tokens == 0 ? "0 tokens" : L("用量未提供", "Usage unavailable"))
             }
         }
         .chartXScale(domain: rows.map(\.id))
@@ -261,6 +262,6 @@ struct AccountUsageHistory: View {
             }
         }
         .chartXSelection(value: $selectedID)
-        .accessibilityLabel(period == .daily ? "每日账号 Token 用量" : "每周账号 Token 用量")
+        .accessibilityLabel(period == .daily ? L("每日账号 Token 用量", "Daily account token usage") : L("每周账号 Token 用量", "Weekly account token usage"))
     }
 }

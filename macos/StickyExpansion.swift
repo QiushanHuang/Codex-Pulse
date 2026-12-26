@@ -8,6 +8,7 @@ import SwiftUI
     private var globalEvents:Any?
     private(set) var panel:SidebarPanel?
     private(set) var mode:StickySize?
+    fileprivate var panelTitle: String { L("Codex Pulse 临时详情", "Codex Pulse Quick View") }
     init(model:PulseModel) {self.model=model}
 
     func toggle(_ mode:StickySize,from anchor:NSView) {
@@ -17,7 +18,7 @@ import SwiftUI
         self.anchor=anchor;self.mode=mode
         let panel=SidebarPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.acceptsKeyboard=true;panel.isFloatingPanel=true
-        panel.title="Codex Pulse 临时详情";panel.identifier=NSUserInterfaceItemIdentifier("mini-sticky-details")
+        panel.title=panelTitle;panel.identifier=NSUserInterfaceItemIdentifier("mini-sticky-details")
         panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=false
         panel.hidesOnDeactivate=false;panel.isReleasedWhenClosed=false;panel.level = .floating
         panel.collectionBehavior=[.fullScreenAuxiliary,.ignoresCycle]
@@ -68,14 +69,17 @@ private struct StickyExpansionContent:View {
     let mode:StickySize
     let close:()->Void
     var body:some View {
-        StickyCardContent(snapshot:model.snapshot,size:mode,running:model.running,notice:model.configurationNotice,
+        StickyCardContent(snapshot:model.snapshot,size:mode,running:model.running,notice:model.configurationNotice.map(PulseL10n.message),
             controls:AnyView(HStack(spacing:9) {
                 Button {close();model.statusBar?.openWindow?("dashboard")} label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}
-                    .help("打开工作台").accessibilityLabel("打开工作台")
-                Button(action:close) {Image(systemName:"xmark")}.help("收起临时详情").accessibilityLabel("收起临时详情")
+                    .help(L("打开工作台", "Open Workbench")).accessibilityLabel(L("打开工作台", "Open Workbench"))
+                Button(action:close) {Image(systemName:"xmark")}.help(L("收起临时详情", "Close quick view")).accessibilityLabel(L("收起临时详情", "Close quick view"))
             }.font(.system(size:10)).buttonStyle(.plain)),drawsSurface:false)
             .desktopAppearance(model.desktopPreferences, quota: .sticky)
             .preferredColorScheme(model.desktopPreferences.prefersDarkGlass ? .dark:model.appearance.preferredScheme)
-            .environment(\.locale,Locale(identifier:"zh_CN"))
+            .environment(\.locale,PulseL10n.locale)
+            .onChange(of: PulseL10n.english) { _, _ in
+                if let expansion = model.stickyExpansion { expansion.panel?.title = expansion.panelTitle }
+            }
     }
 }

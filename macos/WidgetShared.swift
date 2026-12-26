@@ -11,6 +11,7 @@ enum PulsePaths {
 
 struct QuotaPoint: Codable { let at: Double; let remaining: Double }
 struct QuotaWindow: Codable, Identifiable {
+    var displayLabel: String { PulseL10n.message(label) }
     let id: String; let bucket: String; let name: String; let label: String
     let used: Double; let remaining: Double; let reset: Double?
     let burnRate: Double?; let hoursLeft: Double?; let history: [QuotaPoint]
@@ -18,7 +19,7 @@ struct QuotaWindow: Codable, Identifiable {
 struct PulseTask: Codable, Identifiable {
     let id: String; let title: String; let status: String; let at: Double
     var isRunning: Bool? = nil
-    var label: String { ["active":"运行中", "completed":"轮次结束", "waiting_input":"等待回答", "waiting_approval":"等待授权", "interrupted":"已中断", "failed":"失败", "unknown":"待确认"][status] ?? "待确认" }
+    var label: String { PulseL10n.taskStatus(status) }
     var color: Color { status == "active" || status == "waiting_input" ? .cyan : status == "completed" ? .mint : status == "failed" ? .red : status == "waiting_approval" ? .orange:.secondary }
 }
 struct PulseEvent: Codable { let kind: String; let at: Double; let message: String }
@@ -27,7 +28,7 @@ struct PulseSnapshot: Codable {
     var generatedAt: Double; var quotaAt: Double; var windows: [QuotaWindow]; var tasks: [PulseTask]
     var events: [PulseEvent]; var quotaError: String?; var taskError: String?; var resetCredits: Int?
     var keyboard: KeyboardState
-    static let empty = PulseSnapshot(generatedAt: 0, quotaAt: 0, windows: [], tasks: [], events: [], quotaError: "请先打开 Codex Pulse 启动监控", taskError: nil, resetCredits: nil, keyboard: KeyboardState(status: "off", message: "灯光关闭"))
+    static var empty: PulseSnapshot { PulseSnapshot(generatedAt: 0, quotaAt: 0, windows: [], tasks: [], events: [], quotaError: L("请先打开 Codex Pulse 启动监控", "Open Codex Pulse to start monitoring."), taskError: nil, resetCredits: nil, keyboard: KeyboardState(status: "off", message: L("灯光关闭", "Lighting off"))) }
     static func read() -> PulseSnapshot {
         guard let data = try? Data(contentsOf: PulsePaths.data.appendingPathComponent("snapshot.json")),
               let value = try? JSONDecoder().decode(PulseSnapshot.self, from: data) else { return .empty }
@@ -54,7 +55,7 @@ struct QuotaRing: View {
                 .stroke(tint, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
                 Text(remaining.map { String(format: "%.0f", $0) } ?? "—").font(.system(size: size*0.32, weight: .semibold, design: .rounded))
-                Text("% 剩余").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(L("% 剩余", "% left")).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }.frame(width: size, height: size)
     }
@@ -101,7 +102,7 @@ struct Sparkline: View {
                     }.stroke(pulseMint.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 }
             } else {
-                Text("开始记录额度趋势").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text(L("开始记录额度趋势", "Collecting quota samples")).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -124,25 +125,25 @@ struct PulseCard: View {
                     QuotaRing(remaining: snapshot.primary?.remaining, stale: snapshot.stale, size: 70)
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 8) {
-                        Text(snapshot.primary?.label ?? "额度").font(.caption)
-                        Text("\(snapshot.activeCount) 运行").font(.system(size: 11)).foregroundStyle(.cyan)
-                        Text(snapshot.stale ? "数据待更新" : "最近采样").font(.system(size: 9)).foregroundStyle(.secondary)
+                        Text(snapshot.primary?.displayLabel ?? L("额度", "Quota")).font(.caption)
+                        Text(L("\(snapshot.activeCount) 运行", "\(snapshot.activeCount) running")).font(.system(size: 11)).foregroundStyle(.cyan)
+                        Text(snapshot.stale ? L("数据待更新", "Stale data") : L("最近采样", "Last sample")).font(.system(size: 9)).foregroundStyle(.secondary)
                     }
                 }
             } else {
                 HStack(spacing: 20) {
                     QuotaRing(remaining: snapshot.primary?.remaining, stale: snapshot.stale, size: 84)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(snapshot.primary.map { "\($0.name) · \($0.label)" } ?? "等待额度数据").font(.system(size: 13, weight: .medium))
+                        Text(snapshot.primary.map { "\($0.name) · \($0.displayLabel)" } ?? L("等待额度数据", "Waiting for quota")).font(.system(size: 13, weight: .medium))
                         if let rate = snapshot.primary?.burnRate {
-                            Text(String(format: "%.1f 百分点 / 小时", rate)).font(.system(size: 12, design: .monospaced)).foregroundStyle(pulseMint)
-                        } else { Text("消耗速度 · 积累样本中").font(.system(size: 11)).foregroundStyle(.secondary) }
+                            Text(String(format: L("%.1f 百分点 / 小时", "%.1f pp/h"), rate)).font(.system(size: 12, design: .monospaced)).foregroundStyle(pulseMint)
+                        } else { Text(L("消耗速度 · 积累样本中", "Estimating rate…")).font(.system(size: 11)).foregroundStyle(.secondary) }
                         if let reset = snapshot.primary?.reset {
-                            HStack(spacing: 4) { Text("重置"); Text(Date(timeIntervalSince1970: reset), style: .relative) }.font(.system(size: 11)).foregroundStyle(.secondary)
+                            HStack(spacing: 4) { Text(L("重置", "Reset")); Text(Date(timeIntervalSince1970: reset), style: .relative) }.font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         HStack(spacing: 12) {
-                            Label("\(snapshot.activeCount) 运行", systemImage: "circle.dotted").foregroundStyle(.cyan)
-                            Label("\(snapshot.completedToday) 今日结束", systemImage: "checkmark.circle").foregroundStyle(pulseMint)
+                            Label(L("\(snapshot.activeCount) 运行", "\(snapshot.activeCount) running"), systemImage: "circle.dotted").foregroundStyle(.cyan)
+                            Label(L("\(snapshot.completedToday) 今日结束", "\(snapshot.completedToday) ended today"), systemImage: "checkmark.circle").foregroundStyle(pulseMint)
                         }.font(.system(size: 10))
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -150,7 +151,7 @@ struct PulseCard: View {
             if expanded {
                 Sparkline(points: snapshot.primary?.history ?? []).frame(height: 34)
                 HStack {
-                    Text("近一小时 · 自动缩放")
+                    Text(L("近一小时 · 自动缩放", "Last hour · Auto scale"))
                     Spacer(minLength: 4)
                     if let first = snapshot.primary?.history.first, let last = snapshot.primary?.history.last {
                         Text(String(format: "%.0f%% → %.0f%%", first.remaining, last.remaining)).monospacedDigit()
@@ -166,14 +167,14 @@ struct PulseCard: View {
                     }
                 }
                 if let event = snapshot.events.last {
-                    Text((event.kind == "reset" ? "↻ " : "• ") + event.message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                    Text((event.kind == "reset" ? "↻ " : "• ") + (event.kind == "reset" || event.kind == "recovery" ? PulseL10n.message(event.message) : event.message)).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             HStack(spacing: 3) {
-                Text(snapshot.stale ? "待更新" : "更新于")
+                Text(snapshot.stale ? L("待更新", "Pending") : L("更新于", "Updated"))
                 if snapshot.quotaAt > 0 { Text(Date(timeIntervalSince1970: snapshot.quotaAt), style: .time) }
                 Spacer(minLength: 3)
-                if !compact { Text("本机会话") }
+                if !compact { Text(L("本机会话", "Local sessions")) }
             }.font(.system(size: 9)).foregroundStyle(snapshot.stale ? .orange : .secondary)
         }.foregroundStyle(.white)
     }

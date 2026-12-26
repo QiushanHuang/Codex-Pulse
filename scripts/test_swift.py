@@ -8,6 +8,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/swift-tests'
 SUITES = {
+    'Localization': [],
     'UsageTimeline': ['UsageTimelineModel'],
     'TaskSound': ['TaskAlertPolicy'],
     'WidgetTaskState': ['WidgetShared'],
@@ -43,7 +44,7 @@ def main():
     subprocess.run(['node', str(ROOT / 'scripts/build_ambient_catalog.mjs'), str(catalog)], check=True)
     selected = sys.argv[1:] or list(SUITES)
     for name in selected:
-        sources = SUITES[name]
+        sources = ['Localization', 'ServiceMessages'] + SUITES[name]
         if 'Shared' in sources:
             sources = list(dict.fromkeys(sources + ['DesktopPresentation', 'WorkbenchCards', 'UsageAnalytics']))
         if 'DesktopPresentation' in sources or 'PulseConfiguration' in sources:

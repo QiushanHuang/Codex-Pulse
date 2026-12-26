@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import smtplib
 import sqlite3
@@ -88,6 +89,35 @@ def status(directory, state, message, now):
 
 def settings_key(settings):
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+
+
+def use_english(config):
+    selection = config.get('language', 'system')
+    if selection == 'system':
+        selection = os.environ.get('PULSE_SYSTEM_LANGUAGE', 'zh-Hans')
+    return selection == 'en'
+
+
+def english_reset_body(body):
+    """Format known queued messages at delivery, including pre-upgrade rows.
+
+    Presentation preferences must not alter the notification deduplication key.
+    """
+    if body == '服务已确认使用重置券后的额度重置成功。请打开 Pulse 查看最新额度。':
+        return 'The service confirmed your quota reset. Open Pulse for the latest balance.'
+    def window_label(label):
+        return {'每周': 'Weekly', '每日': 'Daily', '5 小时': '5-hour'}.get(label, label.removesuffix(' 分钟') + ' min')
+    prefix = '检测到外部手动重置：未到期重置券减少，服务额度已恢复。'
+    if body.startswith(prefix):
+        detail = body[len(prefix):].rstrip('。')
+        labels = re.findall(r'(每周|每日|5 小时|[\d.]+ 分钟)剩余 (\d+%)', detail)
+        return 'Quota reset outside Pulse. A reset credit was used. ' + ' · '.join(
+            f'{window_label(label)} quota: {remaining} left' for label, remaining in labels)
+    natural = re.fullmatch(r'(.+) (每周|每日|5 小时|[\d.]+ 分钟)额度已自然重置，剩余 (\d+%)。', body)
+    if natural:
+        name, label, remaining = natural.groups()
+        return f'{name} · {window_label(label)} quota reset on schedule. {remaining} remaining.'
+    return body
 
 
 def credentials():
@@ -256,7 +286,7 @@ class RemoteNotifications:
         db.execute('INSERT OR IGNORE INTO alerts VALUES(?,?,?,?,?,0,?)',
                    (event, key, body, now, now, 'pending'))
 
-    def dispatch(self, settings, now):
+    def dispatch(self, settings, now, *, english=False):
         key = settings_key(settings)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -274,7 +304,8 @@ class RemoteNotifications:
             event, body, attempts = row
             db.execute("UPDATE alerts SET state='sending',attempts=?,due=? WHERE id=?", (attempts+1, now+120, event))
         try:
-            self.deliver(settings, 'Codex 额度已重置', body, event)
+            self.deliver(settings, 'Codex quota reset' if english else 'Codex 额度已重置',
+                         english_reset_body(body) if english else body, event)
         except Exception as error:
             state = 'failed' if attempts >= 2 else 'pending'
             message = '发送失败：请检查通知设置、钥匙串权限或网络。' + ('已停止重试。' if state == 'failed' else '稍后自动重试。')
@@ -309,9 +340,10 @@ class RemoteNotifications:
                         if not reader.execute("SELECT 1 FROM alerts WHERE state IN ('pending','sending') LIMIT 1").fetchone():
                             continue
                         # Future retries must still observe cancellation and settings changes now.
-                        settings = read_json(self.directory/'config.json').get('quotaNotificationSettings', {})
+                        config = read_json(self.directory/'config.json')
+                        settings = config.get('quotaNotificationSettings', {})
                         if isinstance(settings, dict) and self.ready(time.time()):
-                            self.dispatch(settings, time.time())
+                            self.dispatch(settings, time.time(), english=use_english(config))
                     except Exception:
                         if reader is not None:
                             reader.close()
@@ -332,9 +364,12 @@ def main():
     parser.add_argument('--test', action='store_true', required=True)
     args = parser.parse_args()
     directory = Path(args.data_dir)
-    settings = read_json(directory/'config.json').get('quotaNotificationSettings', {})
+    config = read_json(directory/'config.json')
+    settings = config.get('quotaNotificationSettings', {})
     try:
-        deliver_remote(settings, 'Codex Pulse 测试通知', '额度重置通知连接测试。收到此消息表示手机通知通道可用。', f'test:{time.time_ns()}')
+        title, text = (('Codex Pulse test notification', 'Your quota reset notification channel is working.')
+                       if use_english(config) else ('Codex Pulse 测试通知', '额度重置通知连接测试。收到此消息表示手机通知通道可用。'))
+        deliver_remote(settings, title, text, f'test:{time.time_ns()}')
         message, ok = '测试已提交给通知服务，请在手机上确认收到。', True
     except Exception as error:
         message, ok = f'测试发送失败，请检查设置、钥匙串权限或网络。（{type(error).__name__}）', False

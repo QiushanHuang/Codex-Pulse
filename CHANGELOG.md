@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0 — 2026-12-26
+
+[更新说明](docs/releases/v2.4.0.md) · [English notes](docs/releases/v2.4.0.md#english) · [验证范围](docs/releases/release-validation.md)
+
+- **界面语言**　在「设置 → 通用 → 语言」或菜单栏波形的「语言」菜单中切换简体中文和英文，无需重启。初次安装默认跟随系统。
+- **桌面与提醒**　工作台、设置、便签、侧边栏、小组件和新发出的任务与额度提醒采用所选语言。小组件刷新由 macOS 调度，已送达的通知保留原文。
+- **灯效工作室**　48 个预设、10 组色板、5 种亮度布局和 8 个键区都有中英文名称。两种界面都能用中英文查找预设。
+- **Language**　Switch between English and Simplified Chinese without restarting Pulse. Open **Settings → General → Language** or **Language** in the waveform menu. New installations follow the system.
+- **Desktop and alerts**　The workbench, settings, sticky cards, sidebar, widgets and new task and quota alerts use your selection. macOS schedules widget refreshes. Delivered notifications retain their original text.
+- **Lighting Studio**　Browse 48 presets, 10 palettes, five brightness layouts and eight keyboard zones in either language. Preset search accepts both English and Chinese.
+
 ## 2.3.0 — 2026-12-26
 
 [更新说明](docs/releases/v2.3.0.md) · [English notes](docs/releases/v2.3.0.md#english) · [验证范围](docs/releases/release-validation.md)

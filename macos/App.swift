@@ -7,14 +7,14 @@ struct LowLightPreferences:Codable,Equatable {
         case typing,all,selected
         var id:String {rawValue}
         var title:String {
-            switch self {case .typing:return "打字区";case .all:return "全部可配置键";case .selected:return "所选分区"}
+            switch self {case .typing:return L("打字区", "Typing keys");case .all:return L("全部可配置键", "All configurable keys");case .selected:return L("所选分区", "Selected zones")}
         }
     }
     enum Pattern:String,CaseIterable,Codable,Identifiable {
         case solid,horizontal,vertical
         var id:String {rawValue}
         var title:String {
-            switch self {case .solid:return "单色";case .horizontal:return "横向渐变";case .vertical:return "纵向渐变"}
+            switch self {case .solid:return L("单色", "Solid");case .horizontal:return L("横向渐变", "Horizontal gradient");case .vertical:return L("纵向渐变", "Vertical gradient")}
         }
     }
     var enabled=false
@@ -125,6 +125,7 @@ final class PulseModel: ObservableObject {
     @Published var error:String?
     @Published var configurationNotice:String?
     @Published var settingsCategory:SettingsCategory = .general
+    @Published private(set) var language: PulseLanguage = .system
     @Published var desktopTab: DesktopSettingsTab = .sticky
     @Published var appearanceTab: AppearanceSettings.AppearanceTab = .looks
     @Published var route:WorkbenchRoute = .overview
@@ -150,7 +151,7 @@ final class PulseModel: ObservableObject {
             if comparable != newValue || storedInventory.isStale() != newValue.isStale() { objectWillChange.send() }
             storedInventory = newValue
             if let requested = deviceScanAt, newValue.at >= requested, !newValue.isStale() {
-                finishScan(newValue.status == "ready" ? (newValue.devices.isEmpty ? "未发现键盘" : "列表已更新") : nil)
+                finishScan(newValue.status == "ready" ? (newValue.devices.isEmpty ? L("未发现键盘", "No keyboard found") : L("列表已更新", "Device list updated")) : nil)
             }
         }
     }
@@ -203,21 +204,22 @@ final class PulseModel: ObservableObject {
             snapshot.generatedAt >= inventoryAfter && !snapshot.taskSampleStale
     }
     var keyboardStatusMessage: String {
-        if directSampleBusy { return "正在试灯，结束后自动归还控制权…" }
-        if !running { return "监控已暂停" }
-        if changingProvider { return "正在切换连接方式…" }
-        if keyboardStatusCurrent && snapshot.keyboard.status == "error" { return snapshot.keyboard.message }
-        if deviceInventory.status != "ready" && deviceInventory.at > 0 { return deviceInventory.message }
-        if !lighting && deviceInventory.activeKey != nil { return "正在归还灯光控制权…" }
-        if !lighting { return "灯光联动已关闭" }
-        if !deviceReady { return "等待设备连接" }
-        if keyboardStatusCurrent && snapshot.keyboard.status == "stale" { return snapshot.keyboard.message }
-        return lightingActive ? snapshot.keyboard.message : "已开启联动，等待键盘确认"
+        if directSampleBusy { return L("正在试灯，结束后自动归还控制权…", "Testing lights. Control will return automatically…") }
+        if !running { return L("监控已暂停", "Monitoring paused") }
+        if changingProvider { return L("正在切换连接方式…", "Switching connections…") }
+        if keyboardStatusCurrent && snapshot.keyboard.status == "error" { return PulseL10n.message(snapshot.keyboard.message) }
+        if deviceInventory.status != "ready" && deviceInventory.at > 0 { return PulseL10n.message(deviceInventory.message) }
+        if !lighting && deviceInventory.activeKey != nil { return L("正在归还灯光控制权…", "Returning lighting control…") }
+        if !lighting { return L("灯光联动已关闭", "Lighting off") }
+        if !deviceReady { return L("等待设备连接", "Waiting for the keyboard") }
+        if keyboardStatusCurrent && snapshot.keyboard.status == "stale" { return PulseL10n.message(snapshot.keyboard.message) }
+        return lightingActive ? PulseL10n.message(snapshot.keyboard.message) : L("已开启联动，等待键盘确认", "Lighting enabled. Waiting for confirmation from the keyboard.")
     }
     var lightingActive:Bool {lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && snapshot.keyboard.status=="connected" && keyboardStatusCurrent}
     var inputRequested:Bool {running && lighting && deviceReady && deviceInventory.activeKey==selectedDeviceKey && (!isDirectKeyboard || lightingActive) && preferences.ambientEnabled && preferences.ambientInputEnabled && AmbientCatalog.shared.presets.first{$0.id==preferences.ambientPreset}?.category == "reactive"}
 
     init(startMonitoring:Bool=true,configurationDirectory:URL=PulsePaths.data) {
+        PulseL10n.use(startMonitoring ? PulseLanguage.saved(in: configurationDirectory) : .chinese)
         configuration=PulseConfigurationStore(directory:configurationDirectory)
         sampleReader = PulseSampleReader(directory: configurationDirectory)
         monitoringAllowed=startMonitoring
@@ -245,6 +247,13 @@ final class PulseModel: ObservableObject {
         refresh()
     }
     private func applyConfig(_ config: [String:Any]) {
+        let selectionLanguage: PulseLanguage = !monitoringAllowed && config["language"] == nil
+            ? .chinese : PulseLanguage(configuration: config)
+        if language != selectionLanguage {
+            PulseL10n.use(selectionLanguage)
+            language = selectionLanguage
+            statusBar?.update()
+        }
         let selection = try? KeyboardSelection.read(config)
         let provider = selection?.provider ?? keyboardProvider
         if provider != keyboardProvider || selectedDeviceKey != selection?.key {
@@ -390,16 +399,16 @@ final class PulseModel: ObservableObject {
             let data=try JSONSerialization.data(withJSONObject:["at":now])
             try data.write(to:dataDirectory.appendingPathComponent("quota-refresh-request.json"),options:.atomic)
             quotaRefreshRequestedAt=now
-        } catch {self.error="无法请求刷新额度"}
+        } catch {self.error=L("无法请求刷新额度", "Could not request a quota refresh.")}
     }
     func useQuotaReset(accountKey:String,requestID:String) {
         guard !resetBusy else{return}
         func rejected(_ message:String) {resetResult=QuotaResetResult(requestID:requestID,accountKey:accountKey,state:"rejected",outcome:nil,message:message,at:Date().timeIntervalSince1970)}
-        guard monitoringAllowed else {rejected("预览模式不会执行真实重置。");return}
-        guard accountKey==snapshot.accountKey,resetReady else {rejected("账号或额度状态已变化，请刷新后重新确认。");return}
-        if let pendingResetID,pendingResetID != requestID {rejected("请先确认上一次重置操作的结果。");readResetReceipt();return}
+        guard monitoringAllowed else {rejected(L("预览模式不会执行真实重置。", "Resets are unavailable in the preview."));return}
+        guard accountKey==snapshot.accountKey,resetReady else {rejected(L("账号或额度状态已变化，请刷新后重新确认。", "Your account or quota changed. Refresh and confirm again."));return}
+        if let pendingResetID,pendingResetID != requestID {rejected(L("请先确认上一次重置操作的结果。", "Check the result of the previous reset first."));readResetReceipt();return}
         let info=Bundle.main.infoDictionary ?? [:]
-        guard let python=info["PulsePython"] as? String,let resources=Bundle.main.resourceURL else {rejected("缺少重置功能的运行配置。");return}
+        guard let python=info["PulsePython"] as? String,let resources=Bundle.main.resourceURL else {rejected(L("缺少重置功能的运行配置。", "The quota reset helper is unavailable."));return}
         let process=Process(),output=Pipe()
         process.executableURL=PulseRuntimePaths.resolve(python,resources:resources)
         process.currentDirectoryURL=resources.appendingPathComponent("backend")
@@ -411,12 +420,12 @@ final class PulseModel: ObservableObject {
             Task { @MainActor in
                 guard let self,self.resetChild === ended else{return}
                 self.resetBusy=false;self.resetChild=nil
-                self.resetResult=result ?? QuotaResetResult(requestID:requestID,accountKey:accountKey,state:"unknown",outcome:nil,message:"未取得操作结果，请沿用同一次请求确认。",at:Date().timeIntervalSince1970)
+                self.resetResult=result ?? QuotaResetResult(requestID:requestID,accountKey:accountKey,state:"unknown",outcome:nil,message:L("未取得操作结果，请沿用同一次请求确认。", "No result received. Retry the same request to check its status."),at:Date().timeIntervalSince1970)
                 self.receiptAccount=nil;self.readResetReceipt();self.requestQuotaRefresh()
             }
         }
         do {resetBusy=true;resetChild=process;try process.run()}
-        catch {resetBusy=false;resetChild=nil;rejected("重置进程未能启动，未执行重置。");readResetReceipt()}
+        catch {resetBusy=false;resetChild=nil;rejected(L("重置进程未能启动，未执行重置。", "The reset helper could not start. No reset was performed."));readResetReceipt()}
     }
     func presentWindow(_ id:String,using open:(String)->Void) {
         stickyExpansion?.dismiss()
@@ -485,6 +494,12 @@ final class PulseModel: ObservableObject {
     func setMiniDiameter(_ value:Double) {saveDesktopSettings(["miniDiameter":MiniRingSizing.normalized(value)])}
     func setMiniClickAction(_ action:MiniRingClickAction) {saveDesktopSettings(["miniClickAction":action.rawValue])}
     func toggleSidebar() {saveDesktopSettings(["sidebarEnabled":!desktopPreferences.sidebarEnabled])}
+    func setLanguage(_ next: PulseLanguage) {
+        guard language != next, updateConfig({ $0["language"] = next.rawValue }) else { return }
+        applyConfig(lastConfig)
+        if monitoringAllowed { WidgetCenter.shared.reloadTimelines(ofKind: "CodexPulseWidget") }
+    }
+
     func setAppearance(_ next:PulseAppearance) {
         if updateConfig({$0["appearance"]=next.rawValue}) {applyConfig(lastConfig)}
     }
@@ -503,7 +518,7 @@ final class PulseModel: ObservableObject {
     }
 
     func selectDevice(_ device:KeyboardDevice) {
-        guard canSelectDevice(device) else {error="该设备当前不可用于联动，请刷新设备列表。";return}
+        guard canSelectDevice(device) else {error=L("该设备当前不可用于联动，请刷新设备列表。", "This device is unavailable. Refresh the device list.");return}
         do {
             lastConfig=try configuration.selectDevice(device.key,defaults:LightPreferences().dictionary,
                 expected: keyboardSelection, pending: settingsSave == nil ? nil : preferences.dictionary)
@@ -563,7 +578,7 @@ final class PulseModel: ObservableObject {
     }
     func rescanDevices() {
         guard running, deviceScanAt == nil, !directSampleBusy else { return }
-        guard !isPreview else { deviceScanNotice = "示例模式不会连接真实键盘。"; return }
+        guard !isPreview else { deviceScanNotice = L("示例模式不会连接真实键盘。", "The preview uses a simulated keyboard."); return }
         let now = Date().timeIntervalSince1970
         guard updateConfig({ $0["deviceScanRequest"] = now }) else { return }
         directSampleResult = nil
@@ -576,7 +591,7 @@ final class PulseModel: ObservableObject {
         scanTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
             guard let self, self.deviceScanAt == now else { return }
-            self.finishScan(self.isDirectKeyboard ? "设备列表未更新。请检查接收器，唤醒键盘后重试。" : "设备列表未更新。请检查 G HUB 后重试。")
+            self.finishScan(self.isDirectKeyboard ? L("设备列表未更新。请检查接收器，唤醒键盘后重试。", "Check the receiver, wake the keyboard and scan again.") : L("设备列表未更新。请检查 G HUB 后重试。", "Check G HUB and scan again."))
         }
     }
 
@@ -587,12 +602,12 @@ final class PulseModel: ObservableObject {
         deviceScanNotice = note
     }
     func openTask(_ task:PulseTask) {
-        guard !isPreview else { error = "示例会话仅供预览。"; return }
-        guard let url=WorkbenchTasks.taskURL(for:task),NSWorkspace.shared.urlForApplication(toOpen:url) != nil else {error="未找到可打开该任务的 Codex 应用。";return}
-        if !NSWorkspace.shared.open(url) {error="无法打开 Codex 任务，请检查 Codex 是否已安装。"}
+        guard !isPreview else { error = L("示例会话仅供预览。", "Sample sessions are for preview only."); return }
+        guard let url=WorkbenchTasks.taskURL(for:task),NSWorkspace.shared.urlForApplication(toOpen:url) != nil else {error=L("未找到可打开该任务的 Codex 应用。", "No installed app can open this Codex session.");return}
+        if !NSWorkspace.shared.open(url) {error=L("无法打开 Codex 任务，请检查 Codex 是否已安装。", "Could not open the session. Check that Codex is installed.")}
     }
     func openTaskID(_ id:String) {
-        openTask(snapshot.tasks.first{$0.id==id} ?? PulseTask(id:id,title:"任务",status:"unknown",at:0))
+        openTask(snapshot.tasks.first{$0.id==id} ?? PulseTask(id:id,title:L("任务", "Tasks"),status:"unknown",at:0))
     }
     func saveNotificationPreferences(_ changes:[String:Any]) {
         if updateConfig({config in
@@ -619,15 +634,15 @@ final class PulseModel: ObservableObject {
             let configured=process.terminationStatus==0 && result?["configured"] as? Bool == true
             Task{@MainActor in
                 self?.hookConnectionBusy=false;self?.hookChild=nil
-                self?.hookNotice=configured ? "已添加提醒连接。请在 Codex 的 Hooks 中审阅并信任，再开始新轮次。":"连接未完成，请检查 Codex 的 hooks.json 配置。"
+                self?.hookNotice=configured ? L("已添加提醒连接。请在 Codex 的 Hooks 中审阅并信任，再开始新轮次。", "Alert hooks added. Review and trust them in Codex Hooks before starting a new turn."):L("连接未完成，请检查 Codex 的 hooks.json 配置。", "Could not connect alerts. Check the Codex hooks.json file.")
             }
         }
         do {hookConnectionBusy=true;hookChild=child;try child.run()}
-        catch {hookConnectionBusy=false;hookChild=nil;hookNotice="无法启动提醒连接。"}
+        catch {hookConnectionBusy=false;hookChild=nil;hookNotice=L("无法启动提醒连接。", "Could not start alert setup.")}
     }
     func saveLighting(_ enabled:Bool) {
         guard !enabled || !directSampleBusy else { return }
-        guard !enabled || (deviceReady && selectedDeviceKey != nil && !changingProvider) else {route = .devices;error="请先选择已连接且支持的键盘。";return}
+        guard !enabled || (deviceReady && selectedDeviceKey != nil && !changingProvider) else {route = .devices;error=L("请先选择已连接且支持的键盘。", "Select a connected, supported keyboard first.");return}
         if enabled && settingsSave != nil && !flushSettings() { return }
         do {
             lastConfig = try configuration.updateKeyboard(expected: keyboardSelection) { config, _ in
@@ -718,8 +733,9 @@ final class PulseModel: ObservableObject {
     func start() {
         guard monitoringAllowed,child?.isRunning != true else { return }
         let info = Bundle.main.infoDictionary ?? [:]
-        guard let python = info["PulsePython"] as? String, let resources = Bundle.main.resourceURL else { error = "缺少后台运行配置";return }
+        guard let python = info["PulsePython"] as? String, let resources = Bundle.main.resourceURL else { error = L("缺少后台运行配置", "Missing monitor configuration.");return }
         let process = Process()
+        process.environment = PulseLanguage.workerEnvironment
         process.executableURL = PulseRuntimePaths.resolve(python, resources: resources)
         process.currentDirectoryURL = resources.appendingPathComponent("backend")
         var args = ["-B","-m","codex_pulse.monitor","--parent",String(getpid()),"--data-dir",dataDirectory.path]
@@ -735,7 +751,7 @@ final class PulseModel: ObservableObject {
                 self.running = false
                 AmbientInput.shared.configure(false)
                 if ended.terminationStatus != 0 && ended.terminationReason == .exit {
-                    self.error = ended.terminationStatus == 75 ? "监控仍被其他进程占用，请稍后重试；详情见设置的“隐私与诊断”。":"监控后台已退出（代码 \(ended.terminationStatus)），请在设置的“隐私与诊断”中查看日志"
+                    self.error = ended.terminationStatus == 75 ? L("监控仍被其他进程占用，请稍后重试；详情见设置的“隐私与诊断”。", "Another process is monitoring Codex. Try again later or check Settings → Privacy & Diagnostics."):L("监控后台已退出（代码 \(ended.terminationStatus)），请在设置的“隐私与诊断”中查看日志", "The monitor stopped (code \(ended.terminationStatus)). See the log in Settings → Privacy & Diagnostics.")
                 }
             }
         }
@@ -743,12 +759,12 @@ final class PulseModel: ObservableObject {
         if !FileManager.default.fileExists(atPath:log.path) { FileManager.default.createFile(atPath:log.path,contents:nil) }
         if let handle = try? FileHandle(forWritingTo:log) {
             _ = try? handle.seekToEnd()
-            let marker="[\(ISO8601DateFormatter().string(from:Date()))] 启动监控，应用 PID \(getpid())\n"
+            let marker="[\(ISO8601DateFormatter().string(from:Date()))] \(L("启动监控，应用 PID", "Starting monitor, app PID")) \(getpid())\n"
             try? handle.write(contentsOf:Data(marker.utf8))
             process.standardOutput=handle;process.standardError=handle
         }
         do { try process.run();child=process;monitoringRequested=true;running=true;error=nil }
-        catch { self.error = "后台启动失败：\(error.localizedDescription)" }
+        catch { self.error = L("后台启动失败：\(error.localizedDescription)", "Could not start the monitor. \(error.localizedDescription)") }
     }
     func stop() {
         if sampleProcess?.isRunning == true { sampleProcess?.terminate() }
@@ -792,25 +808,25 @@ struct CodexPulseApp: App {
                 }
                 initialWindow.schedule { openWindow(id: "dashboard") }
             }
-        Window("Codex Pulse 便签",id:"sticky") {
+        Window(L("Codex Pulse 便签", "Codex Pulse Sticky Card"),id:"sticky") {
             StickyDashboard(model:model).onAppear { initialWindow.didPresent() }
         }.defaultSize(width:StickySize.standard.contentSize.width,height:StickySize.standard.contentSize.height)
             .windowResizability(.contentSize)
-        Window("Codex Pulse 设置",id:"settings") {
+        Window(L("Codex Pulse 设置", "Codex Pulse Settings"),id:"settings") {
             PulseSettings(model:model).preferredColorScheme(model.appearance.preferredScheme)
                 .onAppear { initialWindow.didPresent() }
         }
         .defaultSize(width: 920, height: 700)
         .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(replacing:.appTermination) {Button("退出 Codex Pulse"){model.quit()}.keyboardShortcut("q",modifiers:.command)}
+            CommandGroup(replacing:.appTermination) {Button(L("退出 Codex Pulse", "Quit Codex Pulse")){model.quit()}.keyboardShortcut("q",modifiers:.command)}
             CommandGroup(after:.windowArrangement) {
-                Button("打开便签模式"){model.statusBar?.openWindow?("sticky")}.keyboardShortcut("m",modifiers:[.command,.shift])
-                Button(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏":"开启屏幕侧边栏"){model.toggleSidebar()}
+                Button(L("打开便签模式", "Open Sticky Card")){model.statusBar?.openWindow?("sticky")}.keyboardShortcut("m",modifiers:[.command,.shift])
+                Button(model.desktopPreferences.sidebarEnabled ? L("关闭屏幕侧边栏", "Turn Off Sidebar"):L("开启屏幕侧边栏", "Turn On Sidebar")){model.toggleSidebar()}
                     .keyboardShortcut("b",modifiers:[.command,.shift])
             }
             CommandGroup(after:.appSettings) {
-                Button("设置…") {model.statusBar?.openWindow?("settings")}.keyboardShortcut(",",modifiers:.command)
+                Button(L("设置…", "Settings…")) {model.statusBar?.openWindow?("settings")}.keyboardShortcut(",",modifiers:.command)
             }
         }
     }
@@ -864,8 +880,8 @@ final class PulseStatusBar: NSObject {
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             ])
         }
-        let tasks = current ? " · \(active ?? 0) 运行中 · \(attention ?? 0) 需要关注" : " · 任务待更新"
-        let summary = model.running ? quota.summary + tasks : "监控已暂停"
+        let tasks = current ? L(" · \(active ?? 0) 运行中 · \(attention ?? 0) 需要关注", " · Running: \(active ?? 0) · Needs attention: \(attention ?? 0)") : L(" · 任务待更新", " · Updating tasks")
+        let summary = model.running ? quota.summary + tasks : L("监控已暂停", "Monitoring paused")
         guard displayedSummary != summary else { return }
         displayedSummary = summary
         item.button?.toolTip = "Codex Pulse · " + summary
@@ -885,36 +901,53 @@ final class PulseStatusBar: NSObject {
         let quota = MenuBarQuota(remaining: model.snapshot.primary?.remaining, stale: !model.running || model.snapshot.stale)
         let current = model.running && !model.snapshot.taskSampleStale && model.snapshot.taskError == nil
         let attention = model.snapshot.tasks.filter(TaskStatusFilter.attention.matches).count
-        let summary = !model.running ? "监控已暂停" : quota.summary
-        add(summary + "  ·  查看额度", #selector(showQuota), "gauge.with.dots.needle.67percent")
+        let summary = !model.running ? L("监控已暂停", "Monitoring paused") : quota.summary
+        add(summary + L("  ·  查看额度", "  ·  View Quota"), #selector(showQuota), "gauge.with.dots.needle.67percent")
         if current && attention > 0 {
-            add("\(attention) 个会话需要关注", #selector(showAttention), "bell.badge")
+            add(L("\(attention) 个会话需要关注", "Needs attention · \(attention)"), #selector(showAttention), "bell.badge")
         }
-        add(current ? "任务  ·  \(model.snapshot.activeCount) 运行中" : "查看任务", #selector(showTasks), "list.bullet.rectangle")
+        add(current ? L("任务  ·  \(model.snapshot.activeCount) 运行中", "Tasks  ·  \(model.snapshot.activeCount) running") : L("查看任务", "View Tasks"), #selector(showTasks), "list.bullet.rectangle")
         menu.addItem(.separator())
-        add("打开 Codex Pulse", #selector(showDashboard), "macwindow")
-        add(display == nil ? "打开便签模式" : "在此屏打开便签", #selector(showSticky(_:)), "rectangle.on.rectangle")
+        add(L("打开 Codex Pulse", "Open Codex Pulse"), #selector(showDashboard), "macwindow")
+        add(display == nil ? L("打开便签模式", "Open Sticky Card") : L("在此屏打开便签", "Open Sticky Card Here"), #selector(showSticky(_:)), "rectangle.on.rectangle")
         if let display, let sidebar = model.sidebar, !sidebar.isPresented(on: display.id) {
-            add(model.desktopPreferences.sidebarEnabled ? "将侧边栏移至此屏" : "在此屏开启侧边栏",
+            add(model.desktopPreferences.sidebarEnabled ? L("将侧边栏移至此屏", "Move Sidebar Here") : L("在此屏开启侧边栏", "Open Sidebar Here"),
                 #selector(showSidebar(_:)), "sidebar.right")
         } else {
-            add(model.desktopPreferences.sidebarEnabled ? "关闭屏幕侧边栏" : "开启屏幕侧边栏", #selector(toggleSidebar), "sidebar.right")
+            add(model.desktopPreferences.sidebarEnabled ? L("关闭屏幕侧边栏", "Turn Off Sidebar") : L("开启屏幕侧边栏", "Turn On Sidebar"), #selector(toggleSidebar), "sidebar.right")
         }
-        add(model.lighting ? "关闭键盘状态灯" : "开启键盘状态灯", #selector(toggleLighting), "keyboard")
+        add(model.lighting ? L("关闭键盘状态灯", "Turn Off Keyboard Lighting") : L("开启键盘状态灯", "Turn On Keyboard Lighting"), #selector(toggleLighting), "keyboard")
         menu.addItem(.separator())
-        add("外观与布局…", #selector(showAppearance), "paintpalette")
-        add("设置…", #selector(showSettings), "gearshape")
-        let links = NSMenuItem(title: "相关链接", action: nil, keyEquivalent: "")
+        add(L("外观与布局…", "Appearance & Layout…"), #selector(showAppearance), "paintpalette")
+        add(L("设置…", "Settings…"), #selector(showSettings), "gearshape")
+        let languages = NSMenuItem(title: L("语言", "Language"), action: nil, keyEquivalent: "")
+        languages.identifier = NSUserInterfaceItemIdentifier("pulse.language")
+        languages.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        let choices = NSMenu()
+        for preference in PulseLanguage.allCases {
+            let entry = NSMenuItem(title: preference.title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = preference.rawValue
+            entry.state = model.language == preference ? .on : .off
+            choices.addItem(entry)
+        }
+        languages.submenu = choices
+        menu.addItem(languages)
+        let links = NSMenuItem(title: L("相关链接", "Related Links"), action: nil, keyEquivalent: "")
         let submenu = NSMenu()
-        add("OpenAI 服务状态", #selector(openOpenAIStatus), "arrow.up.right", to: submenu)
-        add("Tibo 的 X 主页", #selector(openTibo), "arrow.up.right", to: submenu)
+        add(L("OpenAI 服务状态", "OpenAI Status"), #selector(openOpenAIStatus), "arrow.up.right", to: submenu)
+        add(L("Tibo 的 X 主页", "Tibo on X"), #selector(openTibo), "arrow.up.right", to: submenu)
         links.submenu = submenu
         links.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
         if !model.isPreview { menu.addItem(links) }
         menu.addItem(.separator())
-        add("隐藏 Codex Pulse", #selector(hideApplication), "eye.slash")
-        add("退出", #selector(quit), "power")
+        add(L("隐藏 Codex Pulse", "Hide Codex Pulse"), #selector(hideApplication), "eye.slash")
+        add(L("退出", "Quit"), #selector(quit), "power")
         return menu
+    }
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = PulseLanguage(rawValue: raw) else {return}
+        model?.setLanguage(choice)
     }
     @objc private func showMenu() {
         let screens = PulseMenuDisplay.connected
@@ -948,13 +981,13 @@ final class PulseStatusBar: NSObject {
     @objc private func showSettings() { openWindow?("settings") }
     @objc private func openTibo() {
         if !NSWorkspace.shared.open(URL(string:"https://x.com/thsottiaux")!) {
-            model?.error="无法打开浏览器，请检查默认浏览器设置"
+            model?.error=L("无法打开浏览器，请检查默认浏览器设置", "Could not open the browser. Check your default browser settings.")
             openWindow?("dashboard")
         }
     }
     @objc private func openOpenAIStatus() {
         if !NSWorkspace.shared.open(URL(string:"https://status.openai.com")!) {
-            model?.error="无法打开浏览器，请检查默认浏览器设置";openWindow?("dashboard")
+            model?.error=L("无法打开浏览器，请检查默认浏览器设置", "Could not open the browser. Check your default browser settings.");openWindow?("dashboard")
         }
     }
     @objc private func toggleLighting() { if let model { model.saveLighting(!model.lighting) } }
@@ -969,9 +1002,9 @@ struct InputAttentionNotice:View {
         if model.running && model.lighting && model.preferences.ambientEnabled && model.preferences.ambientInputEnabled &&
             ["permission_required","signature_changed_denied","listener_failed"].contains(input.assessment.code) {
             HStack {
-                Label("按键交互需要处理",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
+                Label(L("按键交互需要处理", "Check input access"),systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
                 Spacer()
-                Button("查看设置") {model.settingsCategory = .input;openWindow(id:"settings")}
+                Button(L("查看设置", "Open Settings")) {model.settingsCategory = .input;openWindow(id:"settings")}
                     .buttonStyle(.bordered).controlSize(.small)
             }
             .font(.callout)
@@ -983,7 +1016,17 @@ struct InputAttentionNotice:View {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general="通用", appearance="外观与布局", desktop="便签与侧边栏", reminders="提醒与通知", input="隐私与诊断", widgets="小组件"
+    case general, appearance, desktop, reminders, input, widgets
+    var title: String {
+        switch self {
+        case .general: return L("通用", "General")
+        case .appearance: return L("外观与布局", "Appearance & Layout")
+        case .desktop: return L("便签与侧边栏", "Sticky & Sidebar")
+        case .reminders: return L("提醒与通知", "Notifications")
+        case .input: return L("隐私与诊断", "Privacy & Diagnostics")
+        case .widgets: return L("小组件", "Widgets")
+        }
+    }
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -1006,12 +1049,12 @@ struct PulseSettings: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("设置").font(.title2.bold()).padding(.horizontal, 10).padding(.bottom, 18)
+                Text(L("设置", "Settings")).font(.title2.bold()).padding(.horizontal, 10).padding(.bottom, 18)
                 ForEach(SettingsCategory.allCases) { item in
                     Button { model.settingsCategory = item } label: {
                         HStack(spacing: 10) {
                             Image(systemName: item.icon).frame(width: 20)
-                            Text(item.rawValue).fontWeight(category == item ? .semibold : .regular)
+                            Text(item.title).fontWeight(category == item ? .semibold : .regular)
                             Spacer(minLength: 0)
                         }.frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).padding(.horizontal, 10)
                             .foregroundStyle(category == item ? theme.accent : .primary)
@@ -1020,11 +1063,11 @@ struct PulseSettings: View {
                         .accessibilityAddTraits(category == item ? .isSelected : [])
                 }
                 Spacer()
-            }.padding(.horizontal, 10).padding(.vertical, 22).frame(width: 182)
+            }.padding(.horizontal, 10).padding(.vertical, 22).frame(width: PulseL10n.english ? 223 : 182)
                 .modifier(PulseNavigationSurface()).padding(.vertical, 12).padding(.leading, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(category.rawValue).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text(category.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
                     if let notice = model.configurationNotice {
                         WorkbenchNotice(message: notice, symbol: "exclamationmark.triangle")
                     }
@@ -1055,19 +1098,24 @@ struct PulseSettings: View {
     }
     private var generalSettings: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("Dock 与菜单栏").font(.headline)
-            Toggle("在 Dock 中显示",isOn:$showInDock)
-                .onChange(of:showInDock) { _,visible in PulseApplicationDelegate.applyDockVisibility(visible) }
-                .help("关闭后仍可从菜单栏打开窗口，后台监控继续运行。")
+            Label(L("语言", "Language"), systemImage: "globe").font(.headline)
+            Picker(L("界面语言", "App language"), selection: Binding(get: {model.language}, set: model.setLanguage)) {
+                ForEach(PulseLanguage.allCases) { choice in Text(choice.title).tag(choice) }
+            }.pickerStyle(.segmented).labelsHidden()
             Divider()
-            Text("应用外观").font(.headline)
-            Picker("配色",selection:Binding(get:{model.appearance},set:{model.setAppearance($0)})) {
+            Text(L("Dock 与菜单栏", "Dock & Menu Bar")).font(.headline)
+            Toggle(L("在 Dock 中显示", "Show in Dock"),isOn:$showInDock)
+                .onChange(of:showInDock) { _,visible in PulseApplicationDelegate.applyDockVisibility(visible) }
+                .help(L("关闭后仍可从菜单栏打开窗口，后台监控继续运行。", "When off, you can still open Pulse from the menu bar. Monitoring continues in the background."))
+            Divider()
+            Text(L("应用外观", "Appearance")).font(.headline)
+            Picker(L("配色", "Color scheme"),selection:Binding(get:{model.appearance},set:{model.setAppearance($0)})) {
                 ForEach(PulseAppearance.allCases) {Text($0.title).tag($0)}
             }.pickerStyle(.segmented)
             Divider()
             HStack {
-                Text("菜单栏外观").font(.headline)
-                PulseInfo(title:"菜单栏外观",message:"半环表示主额度窗口中的最低剩余值；数据待更新时显示虚线。")
+                Text(L("菜单栏外观", "Menu bar icon")).font(.headline)
+                PulseInfo(title:L("菜单栏外观", "Menu bar icon"),message:L("半环表示主额度窗口中的最低剩余值；数据待更新时显示虚线。", "The arc shows the lowest remaining Codex quota. A dashed arc means the reading needs to refresh."))
             }
             ForEach(MenuBarIconStyle.allCases,id:\.rawValue) { style in
                 Button { model.setMenuBarStyle(style) } label: {
@@ -1081,84 +1129,84 @@ struct PulseSettings: View {
                 }.buttonStyle(.plain)
                     .accessibilityAddTraits(model.menuBarPreferences.style == style ? .isSelected:[])
             }
-            Picker("图标旁的文字", selection: Binding(get: { model.menuBarPreferences.text }, set: { model.setMenuBarText($0) })) {
+            Picker(L("图标旁的文字", "Menu bar text"), selection: Binding(get: { model.menuBarPreferences.text }, set: { model.setMenuBarText($0) })) {
                 ForEach(MenuBarText.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
             if model.menuBarPreferences.text != .none {
                 HStack(spacing: 10) {
-                    Text("示例").foregroundStyle(.secondary)
+                    Text(L("示例", "Preview")).foregroundStyle(.secondary)
                     Image(nsImage: MenuBarIcon.image(style: model.menuBarPreferences.style, quota: MenuBarQuota(remaining: 65, stale: false)))
                     Text(model.menuBarPreferences.text.label(quota: MenuBarQuota(remaining: 65, stale: false), active: 3, attention: 1))
                         .monospacedDigit()
                     if model.menuBarPreferences.text != .remaining {
-                        Text("▶ 运行中  ·  ! 需要关注").foregroundStyle(.secondary)
+                        Text(L("▶ 运行中  ·  ! 需要关注", "▶ Running  ·  ! Needs attention")).foregroundStyle(.secondary)
                     }
                 }.font(.callout)
             }
             Divider()
             HStack {
-                Text("后台监控").font(.headline)
-                PulseInfo(title:"后台监控",message:"运行任务时每 15 秒读取额度，空闲时每 120 秒读取；任务变化与手动刷新会触发补读。关闭窗口后继续运行，退出应用后停止。")
+                Text(L("后台监控", "Background monitoring")).font(.headline)
+                PulseInfo(title:L("后台监控", "Background monitoring"),message:L("运行任务时每 15 秒读取额度，空闲时每 120 秒读取；任务变化与手动刷新会触发补读。关闭窗口后继续运行，退出应用后停止。", "Pulse checks quota every 15 seconds while tasks run and every 120 seconds when idle. Task changes and manual refreshes trigger extra checks. Closing a window keeps monitoring active. Quit Pulse to stop it."))
             }
             HStack {
-                Label(model.running ? "监控运行中":"监控已暂停",systemImage:"waveform.path")
+                Label(model.running ? L("监控运行中", "Monitoring active"):L("监控已暂停", "Monitoring paused"),systemImage:"waveform.path")
                 Spacer()
-                Button(model.running ? "暂停监控":"启动监控") {
+                Button(model.running ? L("暂停监控", "Pause monitoring"):L("启动监控", "Start monitoring")) {
                     if model.isPreview { model.running.toggle() }
                     else { model.running ? model.stop() : model.start() }
                 }
             }
             Divider()
-            Stepper("连续同步失败 \(Int(model.desktopPreferences.quotaGraceMinutes)) 分钟后提示",
+            Stepper(L("连续同步失败 \(Int(model.desktopPreferences.quotaGraceMinutes)) 分钟后提示", "Show sync warning after \(Int(model.desktopPreferences.quotaGraceMinutes)) min"),
                     value: Binding(get: { model.desktopPreferences.quotaGraceMinutes },
                                    set: { model.saveDesktopSettings(["quotaGraceMinutes": $0]) }), in: 1...30, step: 1)
-                .help("尚无历史额度时立即提示。宽限期内保留上次额度。")
+                .help(L("尚无历史额度时立即提示。宽限期内保留上次额度。", "Show a warning immediately if no sample exists. Otherwise, keep the last reading during this interval."))
             HStack {
-                Toggle("显示 Antigravity 额度", isOn: Binding(get: { model.desktopPreferences.antigravityEnabled },
+                Toggle(L("显示 Antigravity 额度", "Show Antigravity quota"), isOn: Binding(get: { model.desktopPreferences.antigravityEnabled },
                        set: { model.saveDesktopSettings(["antigravityEnabled": $0]) }))
-                PulseInfo(title: "Antigravity 额度", message: "通过 Google Antigravity CLI（agy）的 /usage 读取 Gemini 与 Claude／GPT 的额度。未安装可用 CLI 时不会显示实时数据。")
+                PulseInfo(title: L("Antigravity 额度", "Antigravity quota"), message: L("通过 Google Antigravity CLI（agy）的 /usage 读取 Gemini 与 Claude／GPT 的额度。未安装可用 CLI 时不会显示实时数据。", "Pulse reads Gemini and Claude/GPT quota with /usage in the Google Antigravity CLI (agy). Install and sign in to the CLI to see live data."))
                 Spacer()
-                if model.desktopPreferences.antigravityEnabled && model.running { Button("刷新") { model.requestQuotaRefresh() } }
+                if model.desktopPreferences.antigravityEnabled && model.running { Button(L("刷新", "Refresh")) { model.requestQuotaRefresh() } }
             }
             if model.desktopPreferences.antigravityEnabled, let error = model.snapshot.antigravity?.error {
-                Text(error).font(.caption).foregroundStyle(.secondary)
+                Text(PulseL10n.message(error)).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
     private var diagnosticSettings:some View {
         VStack(alignment:.leading,spacing:20) {
-            GroupBox("普通按键响应") {
+            GroupBox(L("普通按键响应", "Reactive lighting")) {
                 VStack(alignment:.leading,spacing:12) {
-                    Toggle("响应普通键盘输入",isOn:Binding(get:{model.preferences.ambientInputEnabled},set:{model.setPreference(\.ambientInputEnabled,$0)}))
-                        .help("同时开启键盘联动和交互预设后才会监听；只接收物理按键位置，不读取输入文字。")
+                    Toggle(L("响应普通键盘输入", "React to key presses"),isOn:Binding(get:{model.preferences.ambientInputEnabled},set:{model.setPreference(\.ambientInputEnabled,$0)}))
+                        .help(L("同时开启键盘联动和交互预设后才会监听；只接收物理按键位置，不读取输入文字。", "Input is monitored only when lighting and a reactive preset are both on. Pulse reads physical key positions, never the text you type."))
                     InputAuthorizationView()
                 }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }
-            GroupBox("服务状态") {
+            GroupBox(L("服务状态", "Service status")) {
                 VStack(alignment:.leading,spacing:12) {
-                    LabeledContent("后台监控",value:model.running ? "运行中":"已暂停")
-                    LabeledContent("键盘连接",value:model.keyboardStatusMessage)
-                    if let error=model.error {Text(error).foregroundStyle(.orange)}
-                    if let error=model.snapshot.taskError {Text(error).foregroundStyle(.orange)}
-                    if let error=model.snapshot.quotaError {Text(error).foregroundStyle(.orange)}
-                    Button("查看监控日志") {NSWorkspace.shared.open(PulsePaths.data.appendingPathComponent("monitor.log"))}.disabled(model.isPreview)
+                    LabeledContent(L("后台监控", "Background monitoring"),value:model.running ? L("运行中", "Running"):L("已暂停", "Paused"))
+                    LabeledContent(L("键盘连接", "Keyboard"),value:model.keyboardStatusMessage)
+                    if let error=model.error {Text(PulseL10n.message(error)).foregroundStyle(.orange)}
+                    if let error=model.snapshot.taskError {Text(PulseL10n.message(error)).foregroundStyle(.orange)}
+                    if let error=model.snapshot.quotaError {Text(PulseL10n.message(error)).foregroundStyle(.orange)}
+                    Button(L("查看监控日志", "Open Monitor Log")) {NSWorkspace.shared.open(PulsePaths.data.appendingPathComponent("monitor.log"))}.disabled(model.isPreview)
                 }.font(.callout).padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }
-            GroupBox("本机数据") {
+            GroupBox(L("本机数据", "Local data")) {
                 VStack(alignment:.leading,spacing:12) {
-                    LabeledContent("会话范围",value:"最近 30 个未归档会话")
-                    LabeledContent("记录内容",value:"会话元数据；不保存正文或登录令牌")
-                    LabeledContent("历史保留",value:"30 天")
+                    LabeledContent(L("会话范围", "Sessions"),value:L("最近 30 个未归档会话", "30 latest unarchived sessions"))
+                    LabeledContent(L("记录内容", "Stored data"),value:L("会话元数据；不保存正文或登录令牌", "Session metadata, excluding messages and login tokens"))
+                    LabeledContent(L("历史保留", "Retention"),value:L("30 天", "30 days"))
                 }.font(.callout).padding(12).frame(maxWidth:.infinity,alignment:.leading)
             }
         }
     }
     private var widgetSettings: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("添加桌面／通知中心小组件").font(.headline)
-            Text("右键桌面 → 编辑小组件 → 搜索 Codex Pulse。")
-            Button("刷新小组件") { model.refresh();WidgetCenter.shared.reloadAllTimelines() }.disabled(model.isPreview)
-            Text("小组件由 macOS 安排刷新，可能有延迟。").font(.caption).foregroundStyle(.secondary)
+            Text(L("添加桌面／通知中心小组件", "Add a widget to your desktop or Notification Center")).font(.headline)
+            Text(L("右键桌面 → 编辑小组件 → 搜索 Codex Pulse。", "Right-click the desktop, choose Edit Widgets and search for Codex Pulse."))
+            Button(L("刷新小组件", "Refresh widgets")) { model.refresh();WidgetCenter.shared.reloadAllTimelines() }.disabled(model.isPreview)
+            Text(L("小组件由 macOS 安排刷新，可能有延迟。", "macOS schedules widget updates, so readings may take a moment to refresh.")).font(.caption).foregroundStyle(.secondary)
         }.font(.callout)
     }
 }
@@ -1168,41 +1216,41 @@ struct LightingPanel: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Toggle("启用键盘联动",isOn:Binding(get:{model.lighting},set:{model.saveLighting($0)})).toggleStyle(.switch)
+                Toggle(L("启用键盘联动", "Enable keyboard lighting"),isOn:Binding(get:{model.lighting},set:{model.saveLighting($0)})).toggleStyle(.switch)
                     .disabled(!model.lighting && !model.deviceReady)
                 Spacer()
             }
             Text(model.keyboardStatusMessage).font(.caption).foregroundStyle(.secondary)
             AnimatedKeyboardDiagram(expectedDeviceKey:model.selectedDeviceKey,enabled:model.lightingActive)
             VStack(alignment:.leading,spacing:10) {
-                Text("按任务数量选择风格").font(.headline)
+                Text(L("按任务数量选择风格", "Lighting by task count")).font(.headline)
                 ForEach(1...4,id:\.self) { count in
                     HStack {
-                        Text(count==4 ? "4 个及以上":"\(count) 个任务").frame(width:84,alignment:.leading)
-                        Picker("风格",selection:Binding(get:{model.preferences.style(count)},set:{model.setStyle(count,$0)})) {
+                        Text(count==4 ? L("4 个及以上", "4+ tasks"):L("\(count) 个任务", count == 1 ? "1 task" : "\(count) tasks")).frame(width:84,alignment:.leading)
+                        Picker(L("风格", "Style"),selection:Binding(get:{model.preferences.style(count)},set:{model.setStyle(count,$0)})) {
                             ForEach(RunningStyle.allCases) { style in Text(style.title(count)).tag(style) }
-                        }.labelsHidden().accessibilityLabel(count == 4 ? "4 个及以上任务的风格":"\(count) 个任务的风格")
+                        }.labelsHidden().accessibilityLabel(count == 4 ? L("4 个及以上任务的风格", "Style for four or more tasks"):L("\(count) 个任务的风格", count == 1 ? "Style for one task" : "Style for \(count) tasks"))
                             .help(model.preferences.style(count).detail).frame(maxWidth:.infinity)
-                        Button("演示") { model.preview("running",taskCount:count) }.disabled(!model.running || !model.lightingActive)
+                        Button(L("演示", "Demo")) { model.preview("running",taskCount:count) }.disabled(!model.running || !model.lightingActive)
                     }
                 }
             }
             Divider()
-                    HStack { Text("运行一轮时长").font(.headline);Spacer();Text("约 \(model.preferences.cycleSeconds,specifier:"%.0f") 秒").monospacedDigit() }
-                    Slider(value:Binding(get:{model.preferences.cycleSeconds},set:{model.setPreference(\.cycleSeconds,$0)}),in:2...30,step:1).accessibilityLabel("运行一轮时长")
-                    HStack { Text("2 秒 · 更快");Spacer();Text("30 秒 · 更慢") }.font(.caption).foregroundStyle(.secondary)
-                    Toggle("低额度时 Logo 红色常亮",isOn:Binding(get:{model.preferences.lowAlertEnabled},set:{model.setPreference(\.lowAlertEnabled,$0)}))
-                        .help("低额度阈值为 25%。关闭后仅熄灭低额度红灯，重置提示仍保留。")
+                    HStack { Text(L("运行一轮时长", "Cycle duration")).font(.headline);Spacer();Text(String(format: L("约 %.0f 秒", "About %.0f s"), model.preferences.cycleSeconds)).monospacedDigit() }
+                    Slider(value:Binding(get:{model.preferences.cycleSeconds},set:{model.setPreference(\.cycleSeconds,$0)}),in:2...30,step:1).accessibilityLabel(L("运行一轮时长", "Cycle duration"))
+                    HStack { Text(L("2 秒 · 更快", "2s · Faster"));Spacer();Text(L("30 秒 · 更慢", "30s · Slower")) }.font(.caption).foregroundStyle(.secondary)
+                    Toggle(L("低额度时 Logo 红色常亮", "Keep the logo red when quota is low"),isOn:Binding(get:{model.preferences.lowAlertEnabled},set:{model.setPreference(\.lowAlertEnabled,$0)}))
+                        .help(L("低额度阈值为 25%。关闭后仅熄灭低额度红灯，重置提示仍保留。", "The low quota threshold is 25%. Turning this off keeps reset alerts enabled."))
             HStack(spacing:8) {
-                Text("状态演示").font(.caption).foregroundStyle(.secondary)
+                Text(L("状态演示", "Preview a status")).font(.caption).foregroundStyle(.secondary)
                 ForEach(["completed","reset","low"],id:\.self) { scene in
-                    Button(["completed":"轮次结束","reset":"重置","low":"低额度"][scene]!) { model.preview(scene) }
+                    Button(["completed":L("轮次结束", "Turn ended"),"reset":L("重置", "Reset"),"low":L("低额度", "Low quota")][scene]!) { model.preview(scene) }
                         .disabled(!model.running || !model.lightingActive)
                 }
-                if model.previewScene != nil { Button("结束演示") { model.stopPreview() } }
+                if model.previewScene != nil { Button(L("结束演示", "End demo")) { model.stopPreview() } }
             }.controlSize(.small)
             if model.previewScene != nil {
-                Text("正在演示 · 结束后恢复实时状态").font(.caption).foregroundStyle(.cyan)
+                Text(L("正在演示 · 结束后恢复实时状态", "Demo in progress. Live status resumes when it ends.")).font(.caption).foregroundStyle(.cyan)
             }
         }
     }
@@ -1236,61 +1284,61 @@ struct LightSettingsSheet: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             if !embedded {
-                HStack { Text("灯光设置").font(.title2.bold());Spacer();Button("完成"){model.flushSettings();dismiss()}.keyboardShortcut(.defaultAction) }
+                HStack { Text(L("灯光设置", "Lighting settings")).font(.title2.bold());Spacer();Button(L("完成", "Done")){model.flushSettings();dismiss()}.keyboardShortcut(.defaultAction) }
             }
             Group {
                 VStack(alignment:.leading,spacing:15) {
                     HStack {
-                        Text("亮度").font(.headline)
-                        PulseInfo(title:"亮度",message:"实际亮度为全局亮度乘以分区亮度；设为 0% 会关闭该区域。")
+                        Text(L("亮度", "Brightness")).font(.headline)
+                        PulseInfo(title:L("亮度", "Brightness"),message:L("实际亮度为全局亮度乘以分区亮度；设为 0% 会关闭该区域。", "Zone brightness is multiplied by overall brightness. Set a zone to 0% to turn it off."))
                     }
-                    brightness("全局亮度",\.globalBrightness)
+                    brightness(L("全局亮度", "Overall brightness"),\.globalBrightness)
                     Divider()
-                    Text("功能区").font(.headline)
-                    brightness("F1–F10 额度条",\.quotaBrightness)
-                    brightness("左上角 Logo",\.logoBrightness)
-                    brightness("右侧小键盘",\.keypadBrightness)
+                    Text(L("功能区", "Status lighting")).font(.headline)
+                    brightness(L("F1–F10 额度条", "F1–F10 quota"),\.quotaBrightness)
+                    brightness(L("左上角 Logo", "Logo"),\.logoBrightness)
+                    brightness(L("右侧小键盘", "Number pad"),\.keypadBrightness)
                     Divider()
-                    Text("非功能区").font(.headline)
-                    brightness("其他按键亮度",\.otherBrightness)
-                    Toggle("自定义其他区域颜色",isOn:Binding(get:{model.preferences.otherColorEnabled},set:{model.setPreference(\.otherColorEnabled,$0)}))
+                    Text(L("非功能区", "Background lighting")).font(.headline)
+                    brightness(L("其他按键亮度", "Other keys"),\.otherBrightness)
+                    Toggle(L("自定义其他区域颜色", "Set a custom color for other keys"),isOn:Binding(get:{model.preferences.otherColorEnabled},set:{model.setPreference(\.otherColorEnabled,$0)}))
                     HStack {
-                        ColorPicker("颜色",selection:Binding(get:{model.preferences.ambientColor},set:{model.setAmbientColor($0)}),supportsOpacity:false)
+                        ColorPicker(L("颜色", "Color"),selection:Binding(get:{model.preferences.ambientColor},set:{model.setAmbientColor($0)}),supportsOpacity:false)
                         TextField("#RRGGBB",text:$hexInput).font(.system(.body,design:.monospaced)).frame(width:96)
-                            .accessibilityLabel("颜色十六进制值")
+                            .accessibilityLabel(L("颜色十六进制值", "Hex color"))
                             .onSubmit {applyHexColor()}
                             .onChange(of:hexInput) {_,_ in hexError=false}
-                        Button("应用颜色") {applyHexColor()}
+                        Button(L("应用颜色", "Apply")) {applyHexColor()}
                     }.disabled(!model.preferences.otherColorEnabled || model.preferences.ambientEnabled)
-                    if hexError {Text("请输入 #RRGGBB 格式的颜色。").font(.caption).foregroundStyle(.orange)}
+                    if hexError {Text(L("请输入 #RRGGBB 格式的颜色。", "Enter a color in #RRGGBB format.")).font(.caption).foregroundStyle(.orange)}
                     if model.preferences.ambientEnabled && model.preferences.otherColorEnabled {
-                        Text("预设启用时，自定义颜色暂不生效。").font(.caption).foregroundStyle(.secondary)
+                        Text(L("预设启用时，自定义颜色暂不生效。", "Custom colors are paused while a preset is active.")).font(.caption).foregroundStyle(.secondary)
                     }
                     Divider()
                     if model.isDirectKeyboard {
-                        Label("直连沿用键盘自身的省电设置。休眠后按一下 Shift 唤醒键盘。", systemImage: "moon")
+                        Label(L("直连沿用键盘自身的省电设置。休眠后按一下 Shift 唤醒键盘。", "Direct mode uses the keyboard’s own power settings. Press Shift to wake it."), systemImage: "moon")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("空闲降亮与休眠").font(.headline)
+                        Text(L("空闲降亮与休眠", "Idle dimming and sleep")).font(.headline)
                         Stepper(value:binding(\.idleAfterSeconds),in:30...1800,step:30) {
-                            HStack { Text("空闲多久后降亮");Spacer();Text("\(model.preferences.idleAfterSeconds,specifier:"%.0f") 秒").monospacedDigit() }
-                        }.accessibilityLabel("空闲降亮延时")
-                        brightness("降亮后的亮度",\.idleBrightness)
+                            HStack { Text(L("空闲多久后降亮", "Dim after"));Spacer();Text(String(format: L("%.0f 秒", "%.0f s"), model.preferences.idleAfterSeconds)).monospacedDigit() }
+                        }.accessibilityLabel(L("空闲降亮延时", "Idle time before dimming"))
+                        brightness(L("降亮后的亮度", "Dimmed brightness"),\.idleBrightness)
                         Stepper(value:binding(\.sleepAfterSeconds),in:60...7200,step:30) {
-                            HStack { Text("空闲多久后休眠");Spacer();Text("\(model.preferences.sleepAfterSeconds/60,specifier:"%.1f") 分钟").monospacedDigit() }
-                        }.accessibilityLabel("空闲休眠延时")
-                        Button("显示 5 秒满亮白光（自检）") { model.preview("brightness-test") }
+                            HStack { Text(L("空闲多久后休眠", "Sleep after"));Spacer();Text(String(format: L("%.1f 分钟", "%.1f min"), model.preferences.sleepAfterSeconds / 60)).monospacedDigit() }
+                        }.accessibilityLabel(L("空闲休眠延时", "Idle time before sleep"))
+                        Button(L("显示 5 秒满亮白光（自检）", "Test white light at full brightness for 5s")) { model.preview("brightness-test") }
                             .disabled(!model.running || !model.lightingActive)
-                            .help("自检会唤醒灯光，5 秒后恢复原颜色与动画。")
+                            .help(L("自检会唤醒灯光，5 秒后恢复原颜色与动画。", "The test wakes the lights and restores the previous colors and animation after 5 seconds."))
                     }
                 }.padding(.trailing,4)
             }
-            HStack { Button("恢复全部灯光默认设置…"){confirmReset=true};Spacer();Text(model.deviceReady && model.lighting ? "自动保存 · 等待设备应用":"自动保存 · 设备连接后应用").font(.caption).foregroundStyle(.secondary) }
+            HStack { Button(L("恢复全部灯光默认设置…", "Reset lighting…")){confirmReset=true};Spacer();Text(model.deviceReady && model.lighting ? L("自动保存 · 等待设备应用", "Saved · Waiting for keyboard"):L("自动保存 · 设备连接后应用", "Saved · Applies on connection")).font(.caption).foregroundStyle(.secondary) }
         }.padding(embedded ? 0:24).frame(maxWidth:.infinity).preferredColorScheme(model.appearance.preferredScheme)
-            .confirmationDialog("恢复全部灯光默认设置？",isPresented:$confirmReset) {
-                Button("恢复默认设置",role:.destructive){model.resetLightPreferences()}
-                Button("取消",role:.cancel){}
-            } message: {Text(model.isDirectKeyboard ? "当前直连的灯效偏好将恢复默认值。保留联动开关、键盘板载设置和 G HUB 配置。" : "任务风格、亮度、省电和非功能区预设将恢复默认值；灯光总开关保持不变。")}
+            .confirmationDialog(L("恢复全部灯光默认设置？", "Reset all lighting settings?"),isPresented:$confirmReset) {
+                Button(L("恢复默认设置", "Restore defaults"),role:.destructive){model.resetLightPreferences()}
+                Button(L("取消", "Cancel"),role:.cancel){}
+            } message: {Text(model.isDirectKeyboard ? L("当前直连的灯效偏好将恢复默认值。保留联动开关、键盘板载设置和 G HUB 配置。", "Reset direct lighting preferences. The lighting switch, onboard settings and G HUB profile will stay unchanged.") : L("任务风格、亮度、省电和非功能区预设将恢复默认值；灯光总开关保持不变。", "Reset task effects, brightness, power settings and background presets. The lighting switch will stay unchanged."))}
             .onAppear { hexInput=model.preferences.otherColor }
             .onChange(of:model.preferences.otherColor) { _,value in hexInput=value }
     }

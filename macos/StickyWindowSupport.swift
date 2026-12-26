@@ -40,6 +40,7 @@ struct MiniRingInteraction:NSViewRepresentable {
         view.backgroundTone=backgroundTone
         view.theme=theme
         view.precision = precision
+        view.showsEnglish = PulseL10n.english
         let appearance=style == .glass && backgroundTone != .system ? NSAppearance(named:.darkAqua):nil
         if view.appearance?.name != appearance?.name {view.appearance=appearance}
         view.remaining=fresh ? remaining:nil;view.warnsInRed=warnsInRed
@@ -52,27 +53,32 @@ struct MiniRingInteraction:NSViewRepresentable {
         view.samplePosition = samplePosition
         if let samplePosition {
             view.setAccessibilityRole(.slider)
-            view.setAccessibilityLabel("示例圆环位置")
+            view.setAccessibilityLabel(L("示例圆环位置", "Sample ring position"))
             view.setAccessibilityMinValue(0)
             view.setAccessibilityMaxValue(100)
             view.setAccessibilityValue(Int((samplePosition.fraction * 100).rounded()))
-            view.setAccessibilityHelp("向左或向右移动示例，双击恢复位置。")
-            view.toolTip = "左右拖动查看玻璃与配色，双击恢复位置。"
+            view.setAccessibilityHelp(L("向左或向右移动示例，双击恢复位置。", "Move the ring left or right. Double-click to reset."))
+            view.toolTip = L("左右拖动查看玻璃与配色，双击恢复位置。", "Drag left or right to preview the glass and colors. Double-click to reset.")
             return
         }
-        let balance=credits?.display(fresh:fresh) ?? "未提供"
-        let accessible=fresh ? summary+"，Credit 余额 "+balance+"，可用重置次数 "+view.resetCreditText+" 次":summary
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityLabel(L("额度圆环", "Quota ring"))
+        let balance=credits?.display(fresh:fresh) ?? L("未提供", "Unavailable")
+        let accessible = fresh ? L("\(summary)，Credit 余额 \(balance)，可用重置次数 \(view.resetCreditText) 次",
+                                   "\(summary), credit balance \(balance), resets left \(view.resetCreditText)") : summary
         if (view.accessibilityValue() as? String) != accessible {view.setAccessibilityValue(accessible)}
-        let clickHint=clickDescription.map{$0+"；"} ?? ""
-        let help=clickHint+"拖动移动；右键调整圆环大小和其他设置"
+        let clickHint=clickDescription.map{$0 + L("；", ". ")} ?? ""
+        let help=clickHint+L("拖动移动；右键调整圆环大小和其他设置", "Drag to move. Right-click to change ring size and other settings.")
         if view.accessibilityHelp() != help {view.setAccessibilityHelp(help)}
-        let details=fresh ? " · 剩余 credit "+balance+" · 内环不表示余额百分比":""
-        let tooltip=summary+details+" · "+clickHint+"拖动移动，右键调整大小"
+        let details = fresh ? L(" · 剩余 credit \(balance) · 内环不表示余额百分比",
+                                " · Credit balance \(balance) · The inner ring has no percentage scale") : ""
+        let tooltip=summary+details+" · "+clickHint+L("拖动移动，右键调整大小", "Drag to move. Right-click to resize.")
         if view.toolTip != tooltip {view.toolTip=tooltip}
     }
 }
 
 final class MiniRingInteractionView:NSView {
+    var showsEnglish = PulseL10n.english { didSet { if showsEnglish != oldValue { invalidateRing() } } }
     var precision: QuotaPrecision = .automatic { didSet { if precision != oldValue { invalidateRing() } } }
     var theme = PulseStyle() {didSet{ if theme != oldValue { configureGlass() } }}
     var outerTint=NSColor(pulseMint) {didSet{if outerTint != oldValue {invalidateRing()}}}
@@ -106,7 +112,7 @@ final class MiniRingInteractionView:NSView {
     private lazy var glassView=DesktopGlassView(content:inkContainer)
     override init(frame:NSRect) {
         super.init(frame:frame)
-        setAccessibilityElement(true);setAccessibilityRole(.button);setAccessibilityLabel("额度圆环")
+        setAccessibilityElement(true);setAccessibilityRole(.button);setAccessibilityLabel(L("额度圆环", "Quota ring"))
         ink.owner=self
         inkContainer.addSubview(ink)
         wantsLayer=true
@@ -194,7 +200,8 @@ final class MiniRingInteractionView:NSView {
         let showUnit=center != .percentage && diameter>=60
         label(mainText,at:bounds.midY+(showUnit ? diameter*0.12:0),size:diameter*(center == .credit ? 0.20:0.27),color:mainText == "—" ? .secondaryLabelColor:color)
         if showUnit {
-            label(center == .credit ? "credit":"次重置",at:bounds.midY-diameter*0.04,size:max(8,diameter*0.095),color:color)
+            let unit = center == .credit ? "credit" : L("次重置", resetCreditText == "1" ? "reset" : "resets")
+            label(unit,at:bounds.midY-diameter*0.04,size:max(8,diameter*0.095),color:color)
             label(precision.percent(remaining),at:bounds.midY-diameter*0.19,size:max(8,diameter*0.11),color:mint)
         }
 
@@ -323,13 +330,13 @@ final class MiniRingSizeMenuView:NSView {
         self.change=change;self.commit=commit;lastValue=MiniRingSizing.normalized(diameter)
         super.init(frame:NSRect(x:0,y:0,width:230,height:62))
         label.frame=NSRect(x:14,y:35,width:202,height:17)
-        label.font = .systemFont(ofSize:12);label.stringValue="圆环大小：\(Int(lastValue)) 点"
+        label.font = .systemFont(ofSize:12);label.stringValue=L("圆环大小：\(Int(lastValue)) 点", "Ring size · \(Int(lastValue)) pt")
         slider.frame=NSRect(x:14,y:9,width:202,height:22)
         slider.minValue=MiniRingSizing.range.lowerBound;slider.maxValue=MiniRingSizing.range.upperBound
         slider.doubleValue=lastValue
         slider.isContinuous=true;slider.controlSize = .small
         slider.didEndTracking={[weak self] in self?.commitChanges()}
-        slider.target=self;slider.action=#selector(resize(_:));slider.setAccessibilityLabel("圆环直径")
+        slider.target=self;slider.action=#selector(resize(_:));slider.setAccessibilityLabel(L("圆环直径", "Ring diameter"))
         addSubview(label);addSubview(slider)
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
@@ -337,7 +344,7 @@ final class MiniRingSizeMenuView:NSView {
         let value=MiniRingSizing.normalized(sender.doubleValue);sender.doubleValue=value
         guard value != lastValue else{return}
         lastValue=value;changed=true
-        label.stringValue="圆环大小：\(Int(value)) 点";change(value)
+        label.stringValue=L("圆环大小：\(Int(value)) 点", "Ring size · \(Int(value)) pt");change(value)
     }
     private func commitChanges() {
         guard changed else{return}
@@ -467,11 +474,14 @@ struct StickyDragHandle:NSViewRepresentable {
     func makeNSView(context:Context)->DragView {
         let view=DragView();view.identifier=NSUserInterfaceItemIdentifier("sticky-drag-handle")
         view.setAccessibilityElement(true);view.setAccessibilityRole(.group)
-        view.setAccessibilityLabel("拖动便签");view.toolTip="在框内按住拖动；右键打开菜单"
-        view.excludedRect=excludedRect;view.onDragEnd=onDragEnd
+        updateNSView(view,context:context)
         return view
     }
-    func updateNSView(_ view:DragView,context:Context) {view.excludedRect=excludedRect;view.onDragEnd=onDragEnd}
+    func updateNSView(_ view:DragView,context:Context) {
+        view.setAccessibilityLabel(L("拖动便签", "Move sticky"))
+        view.toolTip=L("在框内按住拖动；右键打开菜单", "Drag the card to move it. Right-click for options.")
+        view.excludedRect=excludedRect;view.onDragEnd=onDragEnd
+    }
     final class DragView:NSView {
         var excludedRect:CGRect = .zero
         var onDragEnd:((NSWindow)->Void)?

@@ -130,8 +130,12 @@ require('node:readline').createInterface({input:process.stdin}).on("line",l=>{
   write('snapshot',{...sample,generatedAt:Date.now()/1000});
   await waitFor(()=>read('devices').activeKey===key);
   write('config',{...config,keyboardProvider:'ghub',selectedDeviceKey:null});
-  await waitFor(()=>events().split('released').length===3);
+  // The helper records STOP before the parent has consumed its reply. Only the
+  // provider change is published after the parent has finished releasing the lock.
+  await waitFor(()=>read('keyboard').provider==='ghub');
+  assert.equal(events().split('released').length,3);
   assert.ok(!fs.existsSync(file('keyboard.lock')));
+  assert.ok(!fs.existsSync(file('hidpp-session.json')));
   write('config',{...config,lighting:true});
   await waitFor(()=>read('devices').activeKey===key);
   child.kill('SIGTERM');assert.equal((await end)[0],0);
