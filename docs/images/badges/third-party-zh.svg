@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="27" viewBox="0 0 110 27" role="img" aria-label="第三方许可">
+  <title>第三方许可</title>
+  <rect x=".5" y=".5" width="109" height="26" rx="7" fill="#243345" stroke="#46576B"/>
+  <path transform="translate(10 5.5) scale(.66667)" d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5ZM8 12l3 3 5-6" fill="none" stroke="#A8C9FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="32" y="18.0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="13" font-weight="600" fill="#EFF6FF">第三方许可</text>
+</svg>

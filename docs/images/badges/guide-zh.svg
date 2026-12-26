@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="101" height="30" viewBox="0 0 101 30" role="img" aria-label="操作指南">
+  <title>操作指南</title>
+  <rect x=".5" y=".5" width="100" height="29" rx="7" fill="#182D39" stroke="#375365"/>
+  <path transform="translate(10 7) scale(.66667)" d="M2 4q5-2 10 1 5-3 10-1v16q-5-2-10 1-5-3-10-1ZM12 5v16" fill="none" stroke="#77E5C5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="32" y="19.8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="14" font-weight="600" fill="#F3F9FF">操作指南</text>
+</svg>

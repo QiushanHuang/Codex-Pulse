@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="97" height="27" viewBox="0 0 97 27" role="img" aria-label="功能动图">
+  <title>功能动图</title>
+  <rect x=".5" y=".5" width="96" height="26" rx="7" fill="#292D49" stroke="#505479"/>
+  <path transform="translate(10 5.5) scale(.66667)" d="M6 3v18l15-9Z" fill="none" stroke="#C1BBFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="32" y="18.0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="13" font-weight="600" fill="#F5F4FF">功能动图</text>
+</svg>

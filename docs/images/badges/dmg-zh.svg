@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="157" height="30" viewBox="0 0 157 30" role="img" aria-label="下载 DMG 安装包">
+  <title>下载 DMG 安装包</title>
+  <rect x=".5" y=".5" width="156" height="29" rx="7" fill="#67EDC8" stroke="#1D9B80"/>
+  <path transform="translate(10 7) scale(.66667)" d="M12 2v13M6 9l6 6 6-6M3 15v5h18v-5" fill="none" stroke="#062D29" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="32" y="19.8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="14" font-weight="600" fill="#062D29">下载 DMG 安装包</text>
+</svg>
